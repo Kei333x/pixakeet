@@ -4,8 +4,10 @@ import math
 import os
 import re
 import tempfile
+import threading
 from dataclasses import dataclass
 from datetime import datetime
+from typing import NamedTuple
 
 from PIL import ExifTags, Image, ImageCms, ImageColor, ImageDraw, ImageFont, ImageOps
 from pillow_heif import register_heif_opener
@@ -18,6 +20,7 @@ Image.MAX_IMAGE_PIXELS = 300_000_000
 MAX_OUTPUT_PIXELS = 300_000_000
 MAX_COLLAGE_PIXELS = 150_000_000
 MAX_JPEG_SIDE = 65_000
+MAX_JPEG_EXIF = 65_533
 
 INPUT_EXT = {".jpg", ".jpeg", ".png", ".webp", ".bmp", ".tif", ".tiff", ".gif",
              ".heic", ".heif", ".avif", ".jfif"}
@@ -66,6 +69,11 @@ def human_size(n):
         n /= 1024
 
 
+# Su Windows un file aperto in lettura non si può rinominare né eliminare: letture brevi e rinomine
+# si alternano su questo blocco, altrimenti le miniature in caricamento farebbero fallire le rinomine.
+FILE_LOCK = threading.RLock()
+
+
 def open_raw(path):
     return Image.open(path, formats=DECODERS)
 
@@ -73,7 +81,9 @@ def open_raw(path):
 def open_image(path, max_size=None):
     """Apre l'immagine applicando l'orientamento EXIF. Con max_size=(l, a) il risultato sta in quel
     riquadro e i JPEG vengono decodificati direttamente a risoluzione ridotta."""
-    with open_raw(path) as img:
+    with FILE_LOCK, open(path, "rb") as f:
+        data = io.BytesIO(f.read())
+    with open_raw(data) as img:
         if max_size:
             side = max(max_size)
             img.draft(img.mode, (side, side))
@@ -88,7 +98,7 @@ def open_image(path, max_size=None):
 
 def oriented_size(path):
     """Dimensioni dopo la rotazione EXIF, senza decodificare i pixel."""
-    with open_raw(path) as img:
+    with FILE_LOCK, open_raw(path) as img:
         w, h = img.size
         already_applied = img.format in ("TIFF", "HEIF")
         if not already_applied and img.getexif().get(ORIENTATION) in (5, 6, 7, 8):
@@ -97,7 +107,7 @@ def oriented_size(path):
 
 
 def image_info(path):
-    with open_raw(path) as img:
+    with FILE_LOCK, open_raw(path) as img:
         return {"format": (img.format or os.path.splitext(path)[1][1:]).upper(),
                 "size": img.size, "bytes": os.path.getsize(path)}
 
@@ -115,9 +125,10 @@ def unique_path(path):
     return next(p for p in _numbered(path) if not os.path.exists(p))
 
 
-def write_new(path, data):
+def write_new(path, data, durable=False):
     """Scrive senza mai sovrascrivere: il nome viene riservato in modo atomico, quindi due
-    conversioni in parallelo non possono scegliere lo stesso file. Restituisce il percorso usato."""
+    conversioni in parallelo non possono scegliere lo stesso file. durable: attende che i dati siano
+    sul disco (serve prima di eliminare l'originale). Restituisce il percorso usato."""
     for candidate in _numbered(path):
         try:
             f = open(candidate, "xb")
@@ -126,6 +137,9 @@ def write_new(path, data):
         try:
             with f:
                 f.write(data)
+                if durable:
+                    f.flush()
+                    os.fsync(f.fileno())
         except BaseException:
             os.remove(candidate)
             raise
@@ -140,7 +154,8 @@ def replace_file(path, data):
             f.write(data)
             f.flush()
             os.fsync(f.fileno())
-        os.replace(tmp, path)
+        with FILE_LOCK:
+            os.replace(tmp, path)
     except BaseException:
         os.remove(tmp)
         raise
@@ -152,7 +167,7 @@ def replace_file(path, data):
 def read_metadata(path):
     """Restituisce una lista di (etichetta, valore) leggibili."""
     rows = []
-    with open_raw(path) as img:
+    with FILE_LOCK, open_raw(path) as img:
         rows.append(("File", os.path.basename(path)))
         rows.append(("Formato", img.format or "?"))
         rows.append(("Dimensioni", f"{img.width} × {img.height} px"))
@@ -222,7 +237,7 @@ def _gps_to_decimal(gps):
 
 def exif_date(path):
     try:
-        with open_raw(path) as img:
+        with FILE_LOCK, open_raw(path) as img:
             exif = img.getexif()
             raw = exif.get_ifd(ExifTags.IFD.Exif).get(36867) or exif.get(306)
             if raw:
@@ -235,15 +250,20 @@ def exif_date(path):
 def strip_metadata(path, mode="all", out_path=None):
     """mode='all' rimuove tutto tranne orientamento e profilo colore, mode='gps' solo la posizione.
     JPEG, PNG, WEBP e GIF non vengono ricompressi. Senza out_path sostituisce l'originale;
-    altrimenti crea un file nuovo. Restituisce il percorso scritto."""
+    altrimenti crea un file nuovo. La data del file non cambia. Restituisce il percorso scritto."""
+    times = os.stat(path)
     with open(path, "rb") as f:
         data = f.read()
     with Image.open(io.BytesIO(data), formats=DECODERS) as img:
         fmt = img.format
         clean = metadata.strip_container(data, fmt, img.getexif(), mode)
         if clean is None:
+            if not out_path and metadata.bits_per_channel(img, data) > 8:
+                raise ValueError("ha più di 8 bit per canale e perderebbe qualità: usa «Copia _clean»")
             clean = metadata.reencode_clean(img, mode, lambda frames, params: _save_frames(frames, fmt, params))
-    return write_new(out_path, clean) if out_path else replace_file(path, clean)
+    written = write_new(out_path, clean) if out_path else replace_file(path, clean)
+    os.utime(written, ns=(times.st_atime_ns, times.st_mtime_ns))
+    return written
 
 
 def _save_frames(frames, fmt, params):
@@ -277,6 +297,13 @@ class ConvertOptions:
     delete_original: bool = False
 
 
+class ConvertResult(NamedTuple):
+    path: str
+    before: int
+    after: int
+    note: str = ""  # perché l'originale è rimasto, quando se ne chiedeva l'eliminazione
+
+
 def _resize(img, mode, value):
     w, h = img.size
     if mode == "Lato lungo" and max(w, h) > value:
@@ -302,7 +329,7 @@ def _expand_palette(img):
     return img.convert("RGBA" if img.has_transparency_data else "RGB")
 
 
-def _normalize(img, icc, to_8bit, edits):
+def _normalize(img, icc, to_8bit, edits, fmt=None):
     """Porta l'immagine a una modalità che i formati di uscita sanno scrivere. Restituisce (img, icc)."""
     if img.mode in ("CMYK", "YCbCr", "LAB", "HSV"):
         if img.mode == "CMYK" and icc:
@@ -314,11 +341,11 @@ def _normalize(img, icc, to_8bit, edits):
         return img.convert("RGB"), None  # il profilo descriveva lo spazio colore di partenza
     if img.mode.startswith("I;16") and to_8bit:
         return img.convert("I").point(lambda v: v * (1 / 257)).convert("L"), icc
-    if img.mode in ("I", "F") and to_8bit:
+    if img.mode in ("I", "F") and (to_8bit or fmt == "PNG"):
         low, high = img.getextrema()
         scale = 1 / 257 if high > 255 else 1
         return img.point(lambda v: v * scale).convert("L"), icc
-    if img.mode in ("P", "PA", "1") and (edits or to_8bit):
+    if img.mode == "PA" or (img.mode in ("P", "1") and (edits or to_8bit)):
         return _expand_palette(img), icc
     return img, icc
 
@@ -408,7 +435,7 @@ def output_dir_for(src, opts):
 
 
 def convert_image(src, opts):
-    """Converte/ottimizza un file. Restituisce (percorso_output, byte_prima, byte_dopo).
+    """Converte/ottimizza un file. Restituisce un ConvertResult.
     Un file esistente viene sostituito solo se è l'originale e opts.delete_original è attivo."""
     before = os.path.getsize(src)
     fmt, ext = OUTPUT_FORMATS[opts.out_format]
@@ -417,6 +444,7 @@ def convert_image(src, opts):
         animated = src_format in ("GIF", "WEBP", "PNG", "TIFF", "AVIF") and getattr(raw, "n_frames", 1) > 1
         if animated and (fmt is None or opts.delete_original):
             raise ValueError("ha più fotogrammi o pagine: ne resterebbe solo il primo")
+        extra_images = src_format in ("HEIF", "MPO") and getattr(raw, "n_frames", 1) > 1
         raw.load()
         icc = raw.info.get("icc_profile")
         img = ImageOps.exif_transpose(raw)
@@ -433,10 +461,15 @@ def convert_image(src, opts):
             exif.pop(GPS_IFD, None)
         if len(exif):
             exif_bytes = exif.tobytes()
+            if fmt == "JPEG" and len(exif_bytes) > MAX_JPEG_EXIF:
+                exif.get_ifd(ExifTags.IFD.Exif).pop(ExifTags.Base.MakerNote, None)
+                exif_bytes = exif.tobytes()
+                if len(exif_bytes) > MAX_JPEG_EXIF:
+                    raise ValueError("EXIF troppo grande per un JPG: scegli «Rimuovi tutti»")
 
     watermark = opts.watermark.strip()
     edits = opts.resize_mode != "Nessuno" or bool(watermark)
-    img, icc = _normalize(img, icc, to_8bit=fmt not in ("PNG", "TIFF") or bool(watermark), edits=edits)
+    img, icc = _normalize(img, icc, to_8bit=fmt not in ("PNG", "TIFF") or bool(watermark), edits=edits, fmt=fmt)
     # Alcuni encoder copiano da info commenti, XMP ed EXIF: si tiene solo ciò che serve ai pixel.
     # Il profilo colore ICC, passato a parte, si mantiene sempre: non contiene dati personali.
     img.info = {k: v for k, v in img.info.items() if k == "transparency"}
@@ -455,12 +488,18 @@ def convert_image(src, opts):
     name = os.path.splitext(os.path.basename(src))[0] + ILLEGAL_CHARS.sub("_", opts.suffix)
     out_path = os.path.join(out_dir, name + ext)
     same_file = os.path.normcase(os.path.abspath(out_path)) == os.path.normcase(os.path.abspath(src))
-    if same_file and opts.delete_original:
-        return replace_file(src, data), before, len(data)
-    out_path = write_new(out_path, data)
+    if opts.delete_original and extra_images:
+        return ConvertResult(write_new(out_path, data), before, len(data), "originale conservato: contiene altre immagini")
+    if opts.delete_original and same_file:
+        return ConvertResult(replace_file(src, data), before, len(data))
+    result = ConvertResult(write_new(out_path, data, durable=opts.delete_original), before, len(data))
     if opts.delete_original:
-        os.remove(src)
-    return out_path, before, len(data)
+        try:
+            with FILE_LOCK:
+                os.remove(src)
+        except OSError as e:
+            return result._replace(note=f"convertito, ma l'originale non si può eliminare: {e.strerror or e}")
+    return result
 
 
 # ---------------------------------------------------------------- collage
@@ -589,35 +628,52 @@ def plan_rename(paths, pattern, start=1, case="Invariato", find="", replace="", 
     return plan
 
 
+def _temporary(path):
+    base, ext = os.path.splitext(path)
+    return unique_path(f"{base}.__ren__{ext}")
+
+
 def apply_rename(plan):
     """Esegue la rinomina in due fasi (evita collisioni a catena). Se un passaggio fallisce rimette
-    tutti i nomi originali e rilancia l'errore. Restituisce le coppie eseguite."""
-    moves = []  # (originale, posizione attuale)
-    try:
-        staged = []
-        for old, new in plan:
-            if old != new:
-                tmp = unique_path(old + ".__ren__")
-                os.rename(old, tmp)
-                moves.append([old, tmp])
-                staged.append((moves[-1], new))
-        done = []
-        for move, new in staged:
-            new = unique_path(new)
-            os.rename(move[1], new)
-            move[1] = new
-            done.append((move[0], new))
-        return done
-    except OSError:
-        _rollback(moves)
-        raise
+    i nomi originali e rilancia l'errore. Restituisce le coppie eseguite."""
+    moves = []  # [originale, posizione attuale]
+    with FILE_LOCK:
+        try:
+            staged = []
+            for old, new in plan:
+                if old != new:
+                    tmp = _temporary(old)
+                    os.rename(old, tmp)
+                    moves.append([old, tmp])
+                    staged.append((moves[-1], new))
+            done = []
+            for move, new in staged:
+                new = unique_path(new)
+                os.rename(move[1], new)
+                move[1] = new
+                done.append((move[0], new))
+            return done
+        except OSError as e:
+            stuck = _rollback(moves)
+            if stuck:
+                names = ", ".join(f"{os.path.basename(now)} (era {os.path.basename(old)})" for old, now in stuck)
+                raise OSError(f"{e}. Nomi non ripristinati: {names}") from e
+            raise
 
 
 def _rollback(moves):
-    parked = []
+    """Riporta ogni file al nome originale; restituisce [(originale, attuale)] per quelli bloccati."""
+    parked, stuck = [], []
     for old, current in moves:
-        tmp = unique_path(old + ".__undo__")
-        os.rename(current, tmp)
-        parked.append((tmp, old))
-    for tmp, old in parked:
-        os.rename(tmp, old)
+        try:
+            tmp = _temporary(old)
+            os.rename(current, tmp)
+            parked.append((old, tmp))
+        except OSError:
+            stuck.append((old, current))
+    for old, tmp in parked:
+        try:
+            os.rename(tmp, old)
+        except OSError:
+            stuck.append((old, tmp))
+    return stuck

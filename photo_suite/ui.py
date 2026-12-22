@@ -68,6 +68,7 @@ class App(ctk.CTk, TkinterDnD.DnDWrapper):
         self.pool = ThreadPoolExecutor(max_workers=3)
         self.preview_pool = ThreadPoolExecutor(max_workers=1)  # l'anteprima non aspetta le miniature
         self._preview_token = 0
+        self._meta_token = 0
 
         self.grid_columnconfigure(1, weight=1)
         self.grid_rowconfigure(0, weight=1)
@@ -514,11 +515,12 @@ class App(ctk.CTk, TkinterDnD.DnDWrapper):
         def done(results, errors):
             ok = {src: r for src, r in results.items() if r}
             if opts.delete_original:
-                self._replace_paths({src: r[0] for src, r in ok.items()})
+                self._replace_paths({src: r.path for src, r in ok.items() if not r.note}, reload=True)
             if ok:
-                self.last_output_dir = os.path.dirname(next(iter(ok.values()))[0])
-            before = sum(r[1] for r in ok.values())
-            after = sum(r[2] for r in ok.values())
+                self.last_output_dir = os.path.dirname(next(iter(ok.values())).path)
+            errors = errors + [f"{os.path.basename(src)}: {r.note}" for src, r in ok.items() if r.note]
+            before = sum(r.before for r in ok.values())
+            after = sum(r.after for r in ok.values())
             pct = ((before - after) / before * 100) if before else 0
             msg = f"✓ {len(ok)} file · {core.human_size(before)} → {core.human_size(after)}"
             msg += f" ({'−' if pct >= 0 else '+'}{abs(pct):.0f}%)"
@@ -710,13 +712,14 @@ class App(ctk.CTk, TkinterDnD.DnDWrapper):
             self.after_cancel(self._rn_job)
         self._rn_job = self.after(250, self._refresh_rename_preview)
 
-    def _rename_plan(self, paths, batch=None):
+    def _rename_planner(self, paths, batch=None):
+        """Legge i campi adesso, sul thread della finestra; il piano si può calcolare altrove."""
         try:
             start = int(self.rn["start"].get() or 1)
         except ValueError:
             start = 1
-        return core.plan_rename(paths, self.rn["pattern"].get(), start, self.rn["case"].get(),
-                                self.rn["find"].get(), self.rn["replace"].get(), batch=batch)
+        pattern, case, find, replace = (self.rn[k].get() for k in ("pattern", "case", "find", "replace"))
+        return lambda: core.plan_rename(paths, pattern, start, case, find, replace, batch=batch)
 
     def _refresh_rename_preview(self):
         if not hasattr(self, "rename_preview") or self.current_page != "rename":
@@ -729,7 +732,7 @@ class App(ctk.CTk, TkinterDnD.DnDWrapper):
             self.rename_preview.insert("end", "Aggiungi dei file per vedere l'anteprima.")
         else:
             try:
-                for old, new in self._rename_plan(targets, batch):
+                for old, new in self._rename_planner(targets, batch)():
                     self.rename_preview.insert("end", f"{os.path.basename(old)}\n  → {os.path.basename(new)}\n")
                 if len(batch) > len(targets):
                     self.rename_preview.insert("end", f"… e altri {len(batch) - len(targets)} file")
@@ -741,17 +744,18 @@ class App(ctk.CTk, TkinterDnD.DnDWrapper):
         targets = self._targets()
         if not targets or self._is_busy():
             return
-        try:
-            plan = self._rename_plan(targets)
-            done = core.apply_rename(plan)
-        except Exception as e:
-            messagebox.showerror(APP_NAME, f"Rinomina interrotta: {e}")
-            return
-        self._replace_paths(dict(done))
-        if done:
-            self.undo_stack.append(done)
-        self._refresh_rename_preview()
-        self._set_status(f"✓ {len(done)} file rinominati · puoi annullare", SUCCESS)
+        make_plan = self._rename_planner(targets)
+
+        def done(results, errors):
+            renamed = next(iter(results.values())) or []
+            self._replace_paths(dict(renamed))
+            if renamed:
+                self.undo_stack.append(renamed)
+                self.last_output_dir = os.path.dirname(renamed[0][1])
+            self._refresh_rename_preview()
+            self._finish(f"✓ {len(renamed)} file rinominati · puoi annullare" if renamed else "Nessun nome cambiato", errors)
+
+        self.run_batch("Rinomina", [targets], lambda _: core.apply_rename(make_plan()), done, key=lambda _: "Rinomina")
 
     def undo_rename(self):
         if not self.undo_stack:
@@ -763,7 +767,7 @@ class App(ctk.CTk, TkinterDnD.DnDWrapper):
         try:
             reverted = core.apply_rename(batch)
         except OSError as e:
-            messagebox.showerror(APP_NAME, f"Annullamento non riuscito, i nomi non sono cambiati: {e}")
+            messagebox.showerror(APP_NAME, f"Annullamento non riuscito: {e}")
             return
         self.undo_stack.pop()
         self._replace_paths(dict(reverted))
@@ -793,17 +797,28 @@ class App(ctk.CTk, TkinterDnD.DnDWrapper):
             return
         sel = self.tree.selection()
         path = sel[0] if sel else (self.files[0] if self.files else None)
+        self._meta_token += 1
+        token = self._meta_token
+        if not path:
+            self._show_meta(token, "Seleziona un file per vederne i metadati.")
+            return
+
+        def job():
+            if token != self._meta_token:
+                return
+            try:
+                text = "".join(f"{k}\n   {v}\n" for k, v in core.read_metadata(path))
+            except Exception as e:
+                text = f"Impossibile leggere i metadati: {e}"
+            self.events.put(("call", lambda: self._show_meta(token, text)))
+        self.preview_pool.submit(job)
+
+    def _show_meta(self, token, text):
+        if token != self._meta_token:
+            return
         self.meta_box.configure(state="normal")
         self.meta_box.delete("1.0", "end")
-        if not path:
-            self.meta_box.insert("end", "Seleziona un file per vederne i metadati.")
-        else:
-            try:
-                for k, v in core.read_metadata(path):
-                    self.meta_box.insert("end", f"{k}\n", )
-                    self.meta_box.insert("end", f"   {v}\n")
-            except Exception as e:
-                self.meta_box.insert("end", f"Impossibile leggere i metadati: {e}")
+        self.meta_box.insert("end", text)
         self.meta_box.configure(state="disabled")
 
     def run_strip(self):
@@ -813,7 +828,9 @@ class App(ctk.CTk, TkinterDnD.DnDWrapper):
         mode = "gps" if self.mt["mode"].get() == "Solo GPS" else "all"
         overwrite = self.mt["dest"].get() == "Sovrascrivi"
         if overwrite and not messagebox.askyesno(
-                APP_NAME, f"I metadati verranno tolti direttamente da {len(targets)} file, senza copia.\nContinuare?"):
+                APP_NAME, (f"I metadati verranno tolti direttamente da {len(targets)} file, senza copia.\n\n"
+                           "• Foto animate: si perde anche il video allegato.\n"
+                           "• HEIC e AVIF: vengono ricompressi a qualità 95.\n\nContinuare?")):
             return
 
         def work(path):
@@ -827,7 +844,7 @@ class App(ctk.CTk, TkinterDnD.DnDWrapper):
             if outs:
                 self.last_output_dir = os.path.dirname(outs[0])
             if overwrite:
-                self._replace_paths({p: p for p in outs})
+                self._replace_paths({p: p for p in outs}, reload=True)
             self._refresh_meta()
             self._finish(f"✓ Metadati rimossi da {len(outs)} file", errors)
 
@@ -915,7 +932,7 @@ class App(ctk.CTk, TkinterDnD.DnDWrapper):
         try:
             done = core.apply_rename(ai.plan_card_rename(ai.group_cards(ready)))
         except OSError as e:
-            self._finish("Rinomina non riuscita, i nomi non sono cambiati", prev_errors + [str(e)])
+            self._finish("Rinomina non riuscita", prev_errors + [str(e)])
             return
         self._replace_paths(dict(done))
         if done:
@@ -1116,9 +1133,10 @@ class App(ctk.CTk, TkinterDnD.DnDWrapper):
                 self.tree.move(p, "", j)
         self.tree.see(sel[0])
 
-    def _replace_paths(self, mapping):
+    def _replace_paths(self, mapping, reload=False):
         """Aggiorna la lista dopo una rinomina o una sostituzione. Il lotto si applica tutto insieme:
-        con nomi che scalano (1→2, 2→3) un file alla volta si scontrerebbe con il successivo."""
+        con nomi che scalano (1→2, 2→3) un file alla volta si scontrerebbe con il successivo.
+        reload: il contenuto è cambiato, quindi miniatura e dati vanno riletti."""
         mapping = {old: new for old, new in mapping.items() if old in self.files and os.path.exists(new)}
         if not mapping:
             return
@@ -1135,7 +1153,8 @@ class App(ctk.CTk, TkinterDnD.DnDWrapper):
                              values=self._row_values(self.info.get(p)))
         self.tree.selection_set([p for p in self.files if p in selected])
         for new in mapping.values():
-            self.pool.submit(self._load_thumb, new)
+            if reload or new not in self.info:
+                self.pool.submit(self._load_thumb, new)
         self._refresh_counts()
 
     def _row_values(self, info):
@@ -1314,9 +1333,9 @@ class App(ctk.CTk, TkinterDnD.DnDWrapper):
     def _finish(self, msg, errors):
         self.progress.set(1)
         if errors:
-            msg += f"\n⚠ {len(errors)} errori"
+            msg += f"\n⚠ {len(errors)} avvisi"
             self._set_status(msg, DANGER)
-            messagebox.showwarning(APP_NAME, "Alcuni file non sono stati elaborati:\n\n" + "\n".join(errors[:12]) +
+            messagebox.showwarning(APP_NAME, "Alcuni file richiedono attenzione:\n\n" + "\n".join(errors[:12]) +
                                    (f"\n… e altri {len(errors) - 12}" if len(errors) > 12 else ""))
         else:
             self._set_status(msg, SUCCESS)

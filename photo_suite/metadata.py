@@ -5,15 +5,16 @@ import zlib
 from PIL import Image
 
 GPS_IFD = 0x8825
+XMP_TAG = 700  # XMP dentro l'EXIF, posizione abituale nei TIFF
 ORIENTATION = 0x0112
 
 EXIF_PREFIX = b"Exif\x00\x00"
-XMP_PREFIXES = (b"http://ns.adobe.com/xap/1.0/\x00", b"http://ns.adobe.com/xmp/extension/\x00")
 PNG_SIGNATURE = b"\x89PNG\r\n\x1a\n"
-PNG_TEXT_CHUNKS = {b"tEXt", b"zTXt", b"iTXt"}
+PNG_KEEP_CHUNKS = {b"IHDR", b"PLTE", b"IDAT", b"IEND", b"tRNS", b"gAMA", b"cHRM", b"sRGB", b"iCCP", b"cICP", b"sBIT",
+                   b"bKGD", b"pHYs", b"acTL", b"fcTL", b"fdAT", b"mDCV", b"cLLI"}
 # tag TIFF che descrivono la struttura del file sorgente: copiarli in un altro file lo descrive male
 STRUCTURAL_TAGS = {254, 255, 256, 257, 258, 259, 262, 266, 273, 277, 278, 279, 284, 317, 320, 322, 323,
-                   324, 325, 330, 338, 339, 347, 512, 513, 514, 529, 530, 531, 532, 34675}
+                   324, 325, 330, 338, 339, 347, 512, 513, 514, 529, 530, 531, 532, XMP_TAG, 34675}
 GIF_KEEP_APPS = {b"NETSCAPE2.0", b"ANIMEXTS1.0"}  # contatori di ripetizione dell'animazione
 
 
@@ -28,6 +29,7 @@ def clean_exif(exif, mode):
     Restituisce i byte TIFF senza prefisso, vuoti se non resta nulla."""
     if mode == "gps":
         exif.pop(GPS_IFD, None)
+        exif.pop(XMP_TAG, None)
         kept = exif
     else:
         kept = Image.Exif()
@@ -88,14 +90,17 @@ def _jpeg_end(data, pos):
 
 
 def _keep_jpeg_segment(marker, body, mode):
-    if marker == 0xE1:
-        # l'EXIF viene riscritto a parte; l'XMP esteso è spezzato in più segmenti e può nascondere il GPS
-        return mode == "gps" and body.startswith(XMP_PREFIXES[0]) and b"GPS" not in body
+    if marker == 0xE1:  # l'EXIF viene riscritto a parte; l'XMP esprime la posizione in troppi modi per filtrarlo
+        return False
     if marker == 0xE2:
         return body.startswith(b"ICC_PROFILE\x00")
-    if 0xE3 <= marker <= 0xEF or marker == 0xFE:
-        return mode == "gps" or marker == 0xEE  # APP14 Adobe serve a decodificare i colori
-    return True
+    if mode == "gps" and marker != 0xEB:  # APP11: provenienza C2PA, può contenere la posizione
+        return True
+    if marker == 0xE0:
+        return body.startswith(b"JFIF\x00")
+    if marker == 0xEE:
+        return body.startswith(b"Adobe")  # serve a decodificare i colori
+    return not (0xE3 <= marker <= 0xEF or marker == 0xFE)
 
 
 def _strip_jpeg(data, exif, mode):
@@ -126,11 +131,9 @@ def _strip_png(data, exif, mode):
         if end > len(data):
             raise ValueError("PNG corrotto")
         body = data[pos + 8:end - 4]
-        text = kind in PNG_TEXT_CHUNKS
-        # XMP ed EXIF possono stare in blocchi di testo, anche compressi: nel dubbio si tolgono
-        risky = text and (kind != b"tEXt" or b"profile" in body[:80] or b"GPS" in body or b"xmp" in body[:80].lower())
-        drop = kind == b"eXIf" or (mode == "all" and (text or kind == b"tIME")) or risky
-        if not drop:
+        # XMP ed EXIF possono stare in blocchi di testo, anche compressi: in 'gps' resta solo il testo semplice
+        plain_text = kind == b"tEXt" and b"profile" not in body[:80] and b"GPS" not in body and b"xmp" not in body[:80].lower()
+        if kind in PNG_KEEP_CHUNKS or (mode == "gps" and (plain_text or kind == b"tIME")):
             out.append(data[pos:end])
         if kind == b"IHDR" and exif:
             out.append(_png_chunk(b"eXIf", exif))
@@ -211,8 +214,10 @@ def reencode_clean(img, mode, save):
     save(frames, params) riceve le pagine già ripulite."""
     icc = img.info.get("icc_profile")
     compression = img.info.get("compression")
+    dpi = img.info.get("dpi")
+    primary = img.tell()
     exif = b""
-    frames = []
+    frames, durations = [], []
     for i in range(getattr(img, "n_frames", 1)):
         img.seek(i)
         img.load()
@@ -224,6 +229,7 @@ def reencode_clean(img, mode, save):
         frame = img.copy()
         frame.info = {k: v for k, v in img.info.items() if k == "transparency"}
         frames.append(frame)
+        durations.append(img.info.get("duration", 0))
     params = {}
     if exif:
         params["exif"] = EXIF_PREFIX + exif
@@ -232,12 +238,28 @@ def reencode_clean(img, mode, save):
     if img.format == "TIFF":
         lossless = {"tiff_lzw", "tiff_deflate", "tiff_adobe_deflate", "packbits", "group3", "group4"}
         params["compression"] = compression if compression in lossless else "tiff_adobe_deflate"
+        if dpi:
+            params["dpi"] = dpi
+    if len(frames) > 1 and img.format == "HEIF":
+        params["primary_index"] = primary
+    if len(frames) > 1 and img.format == "AVIF":
+        params["duration"] = durations
     return save(frames, params)
+
+
+def bits_per_channel(img, data):
+    if img.format == "TIFF":
+        bits = max(img.tag_v2.get(258, (8,)))
+        return bits if img.mode in ("RGB", "RGBA", "RGBX", "CMYK") else 8
+    if img.format == "AVIF":
+        at = data.find(b"av1C")
+        return 10 if 0 <= at < len(data) - 6 and data[at + 6] & 0x40 else 8
+    return img.info.get("bit_depth", 8) if img.format == "HEIF" else 8
 
 
 def has_embedded_gps(path):
     """Cerca la posizione anche fuori dall'EXIF (XMP, immagini secondarie, video allegati)."""
     with open(path, "rb") as f:
         data = f.read()
-    return b"GPSLatitude" in data or b"\xa9xyz" in data
+    return any(mark in data for mark in (b"GPSLatitude", b"geo:lat", b"\xa9xyz"))
 

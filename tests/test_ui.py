@@ -121,6 +121,7 @@ def test_shifting_rename_keeps_all_rows_and_undoes(app, tmp_path):
     app.rn["pattern"].set("img_{n}")
     app.rn["start"].set("2")
     app.run_rename()
+    wait(app, lambda: not app.busy)
     assert [os.path.basename(f) for f in app.files] == ["img_2.jpg", "img_3.jpg", "img_4.jpg"]
     assert [app.psa_results[f]["serial"] for f in app.files] == ["0", "1", "2"]
     assert list(app.tree.get_children()) == app.files
@@ -140,6 +141,27 @@ def test_rename_waits_for_a_running_batch(app, tmp_path):
         app.busy = False
         app.rn["pattern"].set("{nome}")
     assert os.listdir(tmp_path) == ["a.jpg"]
+
+
+def test_rename_and_undo_while_thumbnails_load(app, tmp_path):
+    names = [f"foto_{i:02}.png" for i in range(30)]
+    for n in names:
+        Image.effect_noise((900, 700), 60).save(tmp_path / n, compress_level=0)
+    app.add_paths([str(tmp_path)])
+    wait(app, lambda: len(app.files) == 30)
+    app.rn["pattern"].set("nuova_{n:02}")
+    app.run_rename()
+    wait(app, lambda: not app.busy)
+    app.rn["pattern"].set("{nome}")
+    assert all(n.startswith("nuova_") for n in os.listdir(tmp_path)), status(app)
+    app.undo_rename()
+    assert sorted(os.listdir(tmp_path)) == names, status(app)
+
+
+def test_metadata_page_shows_the_selected_file(app, tmp_path):
+    load(app, tmp_path, "a.jpg")
+    app.show_page("meta")
+    wait(app, lambda: "a.jpg" in app.meta_box.get("1.0", "end"))
 
 
 def test_same_file_is_added_once_whatever_the_case(app, tmp_path):

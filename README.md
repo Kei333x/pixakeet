@@ -39,7 +39,7 @@ A fine operazione la barra di stato mostra il risultato e il pulsante **Apri car
 - **Filigrana** di testo, con posizione e opacità regolabili.
 - **Destinazione:** accanto agli originali, nella sottocartella `convertite`, oppure in una cartella a scelta; suffisso opzionale (es. `_web`). I file esistenti non vengono mai sovrascritti, nemmeno l'originale quando il formato non cambia (si aggiunge `_1`, `_2`, …).
 - **Elimina originali** dopo la conversione (chiede conferma). Se il formato non cambia, il file convertito prende il posto dell'originale.
-- **GIF, WEBP e TIFF con più fotogrammi o pagine:** la conversione usa solo il primo. Per non perdere gli altri, l'app rifiuta questi file con *Originale* e con *Elimina originali*.
+- **GIF, WEBP e TIFF con più fotogrammi o pagine:** la conversione usa solo il primo. Per non perdere gli altri, l'app rifiuta questi file con *Originale* e con *Elimina originali*. I HEIC e i JPG che contengono altre immagini vengono convertiti, ma l'originale resta e l'app lo segnala.
 - **Preset rapidi:**
 
 | Preset | Impostazioni |
@@ -81,13 +81,16 @@ Se un file non si può rinominare, per esempio perché aperto in un altro progra
 - Mostra i dati del file selezionato: fotocamera, obiettivo, data di scatto, esposizione e **posizione GPS** (segnalata con ⚠, anche quando si trova fuori dall'EXIF).
 - **Rimuovi tutti** i metadati oppure **solo il GPS**.
 - Salva una **copia `_clean`** oppure **sovrascrive** l'originale (chiede conferma).
-- L'orientamento e il profilo colore restano sempre, così la foto si vede come prima.
+- L'orientamento, il profilo colore e la data del file restano sempre, così la foto si vede e si ordina come prima.
+- *Solo GPS* toglie le coordinate ovunque, insieme a tutto il blocco XMP. I nomi di luoghi scritti a mano nei campi IPTC (didascalia, città) restano: per toglierli usa *Rimuovi tutti*.
 
 | Formato | Come avviene la pulizia |
 |---|---|
 | JPG, PNG, WEBP, GIF | **Senza ricompressione**: i pixel restano identici, animazioni comprese |
 | TIFF | Riscritto con compressione senza perdita, tutte le pagine |
 | HEIC, AVIF | Ricodificato a qualità 95 |
+
+I TIFF, HEIC e AVIF con più di 8 bit per canale scenderebbero a 8: per questi *Sovrascrivi* si rifiuta e resta disponibile solo la copia.
 
 Nei JPG vengono tolti anche i contenuti accodati alla foto, perché possono contenere la posizione: il video delle *foto animate* e le immagini secondarie (mappa HDR, profondità). Succede anche con *Solo GPS*.
 
@@ -165,6 +168,7 @@ Prepara `.venv`, esegue le prove e, se passano, produce `dist\PhotoSuite.exe` (f
 |---|---|
 | *Chiave API mancante* o errore 401 nelle Carte PSA | Inserisci o rigenera la chiave in Impostazioni e premi *Verifica chiave* |
 | Un file compare come «illeggibile» | Il file è danneggiato o non è un'immagine supportata (conta il contenuto, non l'estensione) |
+| *Originale conservato* o *non si può eliminare* | La conversione è riuscita, ma l'originale contiene altre immagini oppure è aperto in un altro programma |
 | *Ha più fotogrammi o pagine* | È un'immagine animata o multipagina: scegli un altro formato di uscita e lascia spenta *Elimina originali* |
 | La chiave API risulta vuota dopo aver cambiato PC o account | La chiave è cifrata per l'utente Windows che l'ha salvata: inseriscila di nuovo |
 | Il primo avvio dell'exe è lento | È normale: l'exe a file unico si estrae in una cartella temporanea |

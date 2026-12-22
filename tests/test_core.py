@@ -125,7 +125,7 @@ def test_max_weight_is_respected(tmp_path):
     src = str(tmp_path / "n.png")
     Image.effect_noise((900, 700), 90).convert("RGB").save(src)
     for fmt in ("JPG", "WEBP"):
-        out, _, size = core.convert_image(src, ConvertOptions(out_format=fmt, max_kb=60))
+        out, _, size, _ = core.convert_image(src, ConvertOptions(out_format=fmt, max_kb=60))
         assert size == os.path.getsize(out) <= 60 * 1024
 
 
@@ -426,3 +426,135 @@ def test_scan_folder(tmp_path):
     touch(tmp_path / "sub", "c.heic")
     assert [os.path.basename(p) for p in core.scan_folder(str(tmp_path))] == ["a.PNG", "b.jpg"]
     assert len(core.scan_folder(str(tmp_path), recursive=True)) == 3
+
+
+# ---------------------------------------------------------------- casi trovati dalla revisione
+
+def save_heic(path, colors, **params):
+    frames = [Image.new("RGB", (64, 64), c) for c in colors]
+    frames[0].save(path, "HEIF", save_all=True, append_images=frames[1:], **params)
+    return str(path)
+
+
+def test_original_with_more_images_is_kept(tmp_path):
+    heic = save_heic(tmp_path / "a.heic", ("red", "green", "blue"))
+    mpo = str(tmp_path / "b.jpg")
+    Image.new("RGB", (64, 64), "red").save(mpo, "MPO", save_all=True, append_images=[Image.new("RGB", (64, 64), "blue")])
+    for src in (heic, mpo):
+        before = open(src, "rb").read()
+        result = core.convert_image(src, ConvertOptions(delete_original=True))
+        assert "conservato" in result.note and result.path != src
+        assert open(src, "rb").read() == before
+
+
+def test_locked_original_still_reports_the_conversion(tmp_path):
+    src = make(tmp_path / "a.png", "PNG")
+    with open(src, "rb"):
+        result = core.convert_image(src, ConvertOptions(delete_original=True))
+    assert os.path.exists(result.path) and os.path.exists(src) and "non si può eliminare" in result.note
+
+
+@pytest.mark.parametrize("ext,fmt", [(".jpg", "JPEG"), (".png", "PNG"), (".webp", "WEBP"), (".avif", "AVIF"),
+                                     (".tif", "TIFF"), (".heic", "HEIF")])
+def test_gps_inside_the_exif_xmp_tag_is_removed(tmp_path, ext, fmt):
+    exif = Image.Exif()
+    exif[271] = "MarcaProva"
+    exif[700] = b"<x exif:GPSLatitude='45,1N'/>"
+    src = make(tmp_path / f"a{ext}", fmt, exif=exif.tobytes())
+    out = core.convert_image(src, ConvertOptions(metadata="Rimuovi GPS")).path
+    core.strip_metadata(src, "gps")
+    assert b"GPSLatitude" not in open(src, "rb").read() + open(out, "rb").read()
+    assert exif_of(src)[0][271] == "MarcaProva"
+
+
+def test_gps_mode_drops_other_xmp_coordinates(tmp_path):
+    src = make(tmp_path / "a.jpg", xmp=b"<x geo:lat='45.1' geo:long='9.1'/>")
+    core.strip_metadata(src, "gps")
+    assert b"geo:lat" not in open(src, "rb").read()
+
+
+def test_high_bit_depth_is_not_reduced_in_place(tmp_path):
+    import struct
+    src = str(tmp_path / "a.tif")
+    tags = [(256, 3, 1, 2), (257, 3, 1, 1), (258, 3, 3, 122), (259, 3, 1, 1), (262, 3, 1, 2), (273, 4, 1, 128),
+            (277, 3, 1, 3), (278, 3, 1, 1), (279, 4, 1, 12)]
+    data = b"II*\x00\x08\x00\x00\x00" + struct.pack("<H", 9) + b"".join(struct.pack("<HHII", *t) for t in tags)
+    data = data.ljust(122, b"\x00") + struct.pack("<3H", 16, 16, 16) + bytes(range(12))
+    with open(src, "wb") as f:
+        f.write(data)
+    with pytest.raises(ValueError, match="8 bit"):
+        core.strip_metadata(src, "all")
+    assert open(src, "rb").read() == data
+    core.strip_metadata(src, "all", str(tmp_path / "b.tif"))
+
+
+def test_heic_primary_image_stays_primary(tmp_path):
+    src = save_heic(tmp_path / "a.heic", ("red", "blue"), primary_index=1)
+    core.strip_metadata(src, "all")
+    assert core.open_image(src).convert("RGB").getpixel((30, 30))[2] > 200
+
+
+def test_strip_keeps_avif_timing_and_tiff_resolution(tmp_path):
+    avif, tiff = str(tmp_path / "a.avif"), str(tmp_path / "a.tif")
+    Image.new("RGB", (32, 32), "red").save(avif, save_all=True, append_images=[Image.new("RGB", (32, 32), "blue")], duration=500)
+    Image.new("RGB", (32, 32), "red").save(tiff, dpi=(300, 300))
+    core.strip_metadata(avif, "all")
+    core.strip_metadata(tiff, "all")
+    with Image.open(avif) as img:
+        img.load()
+        assert img.info["duration"] == 500
+    with Image.open(tiff) as img:
+        assert round(img.info["dpi"][0]) == 300
+
+
+def test_strip_keeps_the_file_date(tmp_path):
+    src = make(tmp_path / "a.jpg")
+    os.utime(src, (1_000_000_000, 1_000_000_000))
+    core.strip_metadata(src, "all")
+    copy = core.strip_metadata(src, "all", str(tmp_path / "b.jpg"))
+    assert os.path.getmtime(src) == os.path.getmtime(copy) == 1_000_000_000
+
+
+def test_unknown_blocks_are_removed(tmp_path):
+    png, jpg = make(tmp_path / "a.png", "PNG"), make(tmp_path / "a.jpg")
+    data = open(png, "rb").read()
+    with open(png, "wb") as f:
+        f.write(data[:-12] + core.metadata._png_chunk(b"caBX", b"SEGRETO") + data[-12:])
+    data = open(jpg, "rb").read()
+    with open(jpg, "wb") as f:
+        f.write(data[:2] + b"\xff\xe0\x00\x0eJFXX\x00SEGRETO" + b"\xff\xee\x00\x09SEGRETO" + data[2:])
+    for src in (png, jpg):
+        core.strip_metadata(src, "all")
+        assert b"SEGRETO" not in open(src, "rb").read()
+        core.open_image(src)
+
+
+def test_rollback_continues_past_a_second_failure(tmp_path, monkeypatch):
+    files = touch(tmp_path, "r0.jpg", "r1.jpg", "r2.jpg", "r3.jpg")
+    real = os.rename
+
+    def flaky(a, b):
+        if "r3" in a or (b.endswith("r1.jpg") and "__ren__" in a):
+            raise PermissionError("in uso")
+        real(a, b)
+    monkeypatch.setattr(os, "rename", flaky)
+    with pytest.raises(OSError, match="era r1.jpg"):
+        core.apply_rename([(f, os.path.join(str(tmp_path), "x" + os.path.basename(f)))
+                           for f in files])
+    left = sorted(os.listdir(tmp_path))
+    assert {"r0.jpg", "r2.jpg", "r3.jpg"} < set(left) and all(core.is_image(n) for n in left)
+
+
+def test_large_exif_converts_to_jpeg(tmp_path):
+    exif = Image.Exif()
+    exif[271] = "MarcaProva"
+    exif.get_ifd(0x8769)[0x927C] = b"x" * 70_000
+    src = make(tmp_path / "a.png", "PNG", exif=exif.tobytes())
+    assert exif_of(core.convert_image(src, ConvertOptions()).path)[0][271] == "MarcaProva"
+
+
+@pytest.mark.parametrize("mode", ["I", "F"])
+def test_deep_tiff_converts_to_png(tmp_path, mode):
+    src = str(tmp_path / "a.tif")
+    Image.new(mode, (20, 20), 100).save(src)
+    core.open_image(core.convert_image(src, ConvertOptions(out_format="PNG")).path)
