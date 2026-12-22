@@ -1,0 +1,42 @@
+# Cronologia
+
+## 1.1.0 — 2026-12-22
+
+### Perdita di dati
+- Convertire un file nel suo stesso formato e nella stessa cartella sovrascriveva l'originale senza avvisare. Ora crea `_1`.
+- Due conversioni in parallelo con lo stesso nome di uscita potevano sovrascriversi a vicenda.
+- La pulizia dei metadati riduceva GIF, WEBP, PNG e TIFF animati o multipagina al primo fotogramma.
+- Una rinomina interrotta lasciava file con estensione `.__ren__`. Ora il lotto torna ai nomi originali.
+- Un errore di scrittura durante la sovrascrittura poteva rovinare la foto: ora la sostituzione è atomica.
+
+### Privacy e sicurezza
+- «Rimuovi tutti» e «Solo GPS» lasciavano la posizione in XMP, immagini secondarie e video delle foto animate.
+- La pulizia di un `.heif` creava un `.heic` pulito e lasciava intatto l'originale.
+- «Rimuovi tutti» in conversione conservava i commenti JPEG e i metadati HEIC.
+- La chiave API è cifrata con DPAPI e non può comparire nei messaggi di errore.
+- Si aprono solo i formati supportati: un file PostScript rinominato `.jpg` non raggiunge più Ghostscript.
+- Pillow 13.0 e requests 2.33 come versioni minime, per le vulnerabilità corrette.
+
+### Correzioni
+- Un errore in anteprima, o una chiave API sbagliata, bloccava per sempre gli aggiornamenti della finestra.
+- Dopo «Rimuovi tutti» le foto degli smartphone risultavano ruotate.
+- Colori sbagliati convertendo immagini CMYK e bianco pieno convertendo PNG a 16 bit.
+- Rinumerando file già numerati comparivano suffissi `_1` superflui e sparivano righe dalla lista.
+- Il pulsante «Rimuovi» non funzionava con il cursore in un campo di testo.
+- «A coppie» con due soli file chiedeva dove salvare; con un numero dispari ignorava l'ultimo in silenzio.
+- Le foto doppie della stessa faccia di una carta PSA venivano ignorate.
+- Numeri non validi in «Dimensioni» e «Peso massimo» erano sostituiti in silenzio: ora vengono segnalati.
+- Un `settings.json` danneggiato poteva impedire l'avvio.
+- L'errore con percorsi relativi passati da riga di comando.
+
+### Prestazioni
+- I collage caricano una foto alla volta e hanno un limite di dimensioni.
+- Miniature e anteprime JPEG sono decodificate a risoluzione ridotta; l'anteprima non aspetta più le miniature.
+- Le cartelle vengono lette in background.
+
+### Progetto
+- Test automatici, lint, CI su GitHub, build in ambiente isolato a partire da `PhotoSuite.spec`.
+
+## 1.0
+
+Prima versione: unisce Collage Maker e HEIC to JPG. Nuova interfaccia, conversione multi-formato con preset, rinomina con annullamento, pulizia dei metadati e flusso PSA con una sola chiamata AI per foto.

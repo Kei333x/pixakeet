@@ -1,22 +1,21 @@
 """Interfaccia di Photo Suite."""
 import os
 import queue
-import subprocess
+import re
 import sys
 import threading
-import time
+import traceback
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime
 from tkinter import colorchooser, filedialog, messagebox, ttk
 
 import customtkinter as ctk
-from PIL import Image, ImageOps, ImageTk
+from PIL import Image, ImageTk
 from tkinterdnd2 import DND_FILES, TkinterDnD
 
-from . import ai, core, settings
+from . import __version__, ai, core, settings
 
 APP_NAME = "Photo Suite"
-VERSION = "1.0"
 
 ACCENT = ("#4F5BD5", "#6C7BFF")
 ACCENT_HOVER = ("#3E49B8", "#5868F0")
@@ -64,8 +63,10 @@ class App(ctk.CTk, TkinterDnD.DnDWrapper):
         self.undo_stack = []     # liste di (vecchio, nuovo)
         self.last_output_dir = None
         self.busy = False
+        self.cancelled = threading.Event()
         self.events = queue.Queue()
         self.pool = ThreadPoolExecutor(max_workers=3)
+        self.preview_pool = ThreadPoolExecutor(max_workers=1)  # l'anteprima non aspetta le miniature
         self._preview_token = 0
 
         self.grid_columnconfigure(1, weight=1)
@@ -78,7 +79,7 @@ class App(ctk.CTk, TkinterDnD.DnDWrapper):
 
         self.drop_target_register(DND_FILES)
         self.dnd_bind("<<Drop>>", self._on_drop)
-        self.bind("<Delete>", lambda e: self.remove_selected())
+        self.bind("<Delete>", lambda e: self._on_delete_key())
         self.bind("<Control-a>", lambda e: None if self._typing() else self.tree.selection_set(self.tree.get_children()))
         self.bind("<Control-o>", lambda e: self.add_files())
         self.protocol("WM_DELETE_WINDOW", self._on_close)
@@ -243,7 +244,7 @@ class App(ctk.CTk, TkinterDnD.DnDWrapper):
 
     def show_page(self, key):
         self.current_page = key
-        for k, (_, frame) in self.pages.items():
+        for _, frame in self.pages.values():
             frame.grid_remove()
         title, frame = self.pages[key]
         frame.grid(row=0, column=0, sticky="nsew")
@@ -258,6 +259,20 @@ class App(ctk.CTk, TkinterDnD.DnDWrapper):
         if key == "meta":
             self._refresh_meta()
         self._update_scope()
+
+    def report_callback_exception(self, exc, value, tb):
+        """L'exe non ha console: senza questo gli errori imprevisti sparirebbero in silenzio."""
+        if sys.stderr:
+            traceback.print_exception(exc, value, tb)
+        self._set_status(f"✕ {value or exc.__name__}", DANGER)
+
+    def _save_cfg(self):
+        try:
+            settings.save(self.cfg)
+            return True
+        except OSError as e:
+            self._set_status(f"✕ Impostazioni non salvate: {e}", DANGER)
+            return False
 
     # ------------------------------------------------------------ widget helper
 
@@ -307,13 +322,11 @@ class App(ctk.CTk, TkinterDnD.DnDWrapper):
                                    fg_color=SURFACE_2, text_color=TEXT, command=command)
         return s
 
-    def _entry(self, parent, var, width=None, placeholder=None):
+    def _entry(self, parent, var, width=None):
         kw = dict(textvariable=var, height=32, font=F(13), corner_radius=8, border_color=BORDER,
                   fg_color=SURFACE_2, text_color=TEXT)
         if width:
             kw["width"] = width
-        if placeholder:
-            kw["placeholder_text"] = placeholder
         return ctk.CTkEntry(parent, **kw)
 
     def _option(self, parent, values, var, command=None, width=150):
@@ -345,22 +358,22 @@ class App(ctk.CTk, TkinterDnD.DnDWrapper):
 
     def _page_convert(self):
         outer, body, action = self._page_frame()
-        saved = self.cfg.get("convert", {})
         d = core.ConvertOptions()
-        self.cv = {
-            "out_format": ctk.StringVar(value=saved.get("out_format", d.out_format)),
-            "quality": ctk.IntVar(value=saved.get("quality", d.quality)),
-            "resize_mode": ctk.StringVar(value=saved.get("resize_mode", d.resize_mode)),
-            "resize_value": ctk.StringVar(value=str(saved.get("resize_value", d.resize_value))),
-            "max_kb": ctk.StringVar(value=str(saved.get("max_kb", 0) or "")),
-            "metadata": ctk.StringVar(value=saved.get("metadata", d.metadata)),
-            "watermark": ctk.StringVar(value=saved.get("watermark", "")),
-            "watermark_pos": ctk.StringVar(value=saved.get("watermark_pos", d.watermark_pos)),
-            "watermark_opacity": ctk.IntVar(value=saved.get("watermark_opacity", d.watermark_opacity)),
-            "output": ctk.StringVar(value=saved.get("output", "Stessa cartella")),
-            "suffix": ctk.StringVar(value=saved.get("suffix", "")),
-            "delete_original": ctk.BooleanVar(value=False),
-        }
+        saved = settings.merge(self.cfg["convert"], {
+            "out_format": d.out_format, "quality": d.quality, "resize_mode": d.resize_mode,
+            "resize_value": d.resize_value, "max_kb": 0, "metadata": d.metadata, "watermark": "",
+            "watermark_pos": d.watermark_pos, "watermark_opacity": d.watermark_opacity,
+            "output": d.output, "suffix": "",
+        }, {"out_format": core.OUTPUT_FORMATS, "quality": range(40, 101), "resize_mode": core.RESIZE_MODES,
+            "metadata": core.METADATA_MODES, "watermark_pos": core.WATERMARK_POSITIONS,
+            "watermark_opacity": range(10, 101)})
+        self.cv = {k: ctk.StringVar(value=saved[k]) for k in ("out_format", "resize_mode", "metadata", "watermark",
+                                                              "watermark_pos", "output", "suffix")}
+        self.cv.update(quality=ctk.IntVar(value=saved["quality"]),
+                       watermark_opacity=ctk.IntVar(value=saved["watermark_opacity"]),
+                       resize_value=ctk.StringVar(value=str(saved["resize_value"])),
+                       max_kb=ctk.StringVar(value=str(saved["max_kb"] or "")),
+                       delete_original=ctk.BooleanVar(value=False))
         if self.cv["output"].get() not in ("Stessa cartella", "Sottocartella") and not os.path.isdir(self.cv["output"].get()):
             self.cv["output"].set("Stessa cartella")
 
@@ -384,9 +397,9 @@ class App(ctk.CTk, TkinterDnD.DnDWrapper):
         self.quality_slider = self._slider(self.quality_row, self.cv["quality"], 40, 100)
         self.quality_slider.grid(row=0, column=1, sticky="ew")
 
-        box = self._section(body, outer, "Dimensioni", "Le foto non vengono mai ingrandite con «Lato lungo».")
+        box = self._section(body, outer, "Dimensioni", "«Lato lungo» non ingrandisce mai le foto. Peso vuoto = nessun limite.")
         box.grid_columnconfigure(1, weight=0)
-        self._option(box, ["Nessuno", "Lato lungo", "Larghezza", "Altezza", "Percentuale"], self.cv["resize_mode"],
+        self._option(box, list(core.RESIZE_MODES), self.cv["resize_mode"],
                      lambda v: self._sync_convert(), width=160).grid(row=0, column=0, sticky="w")
         self.resize_entry = self._entry(box, self.cv["resize_value"], width=90)
         self.resize_entry.grid(row=0, column=1, sticky="e", padx=(8, 0))
@@ -395,17 +408,17 @@ class App(ctk.CTk, TkinterDnD.DnDWrapper):
         row = ctk.CTkFrame(box, fg_color="transparent")
         row.grid(row=1, column=0, columnspan=3, sticky="ew", pady=(10, 0))
         row.grid_columnconfigure(0, weight=1)
-        ctk.CTkLabel(row, text="Peso max per file  (vuoto = nessun limite)", font=F(12), text_color=TEXT).grid(row=0, column=0, sticky="w")
-        self._entry(row, self.cv["max_kb"], width=90, placeholder="off").grid(row=0, column=1)
+        ctk.CTkLabel(row, text="Peso massimo per file", font=F(12), text_color=TEXT).grid(row=0, column=0, sticky="w")
+        self._entry(row, self.cv["max_kb"], width=90).grid(row=0, column=1)
         ctk.CTkLabel(row, text="KB", font=F(12), text_color=MUTED, width=20).grid(row=0, column=2, padx=(6, 0))
 
         box = self._section(body, outer, "Metadati")
-        self._seg(box, ["Mantieni", "Rimuovi GPS", "Rimuovi tutti"], self.cv["metadata"]).grid(row=0, column=0, sticky="ew")
+        self._seg(box, list(core.METADATA_MODES), self.cv["metadata"]).grid(row=0, column=0, sticky="ew")
 
-        box = self._section(body, outer, "Filigrana", "Testo in sovraimpressione; lascia vuoto per non applicarla.")
+        box = self._section(body, outer, "Filigrana", "Testo in sovraimpressione, es. © Nome 2026. Vuoto = nessuna filigrana.")
         box.grid_columnconfigure(1, weight=1)
-        self._entry(box, self.cv["watermark"], placeholder="es. © Nome 2026").grid(row=0, column=0, columnspan=2, sticky="ew")
-        self._option(box, ["Basso destra", "Basso sinistra", "Alto destra", "Alto sinistra", "Centro"],
+        self._entry(box, self.cv["watermark"]).grid(row=0, column=0, columnspan=2, sticky="ew")
+        self._option(box, list(core.WATERMARK_POSITIONS),
                      self.cv["watermark_pos"], width=150).grid(row=1, column=0, sticky="w", pady=(8, 0))
         self._slider(box, self.cv["watermark_opacity"], 10, 100, "{:.0f}%").grid(row=1, column=1, sticky="ew", padx=(10, 0), pady=(8, 0))
 
@@ -415,7 +428,7 @@ class App(ctk.CTk, TkinterDnD.DnDWrapper):
                                         ctk.StringVar(value=self._output_label()), self._choose_output, width=180)
         self.output_menu.grid(row=0, column=0, sticky="w")
         ctk.CTkLabel(box, text="Suffisso", font=F(12), text_color=MUTED).grid(row=0, column=1, sticky="e", padx=6)
-        self._entry(box, self.cv["suffix"], width=80, placeholder="_web").grid(row=0, column=2, sticky="e")
+        self._entry(box, self.cv["suffix"], width=80).grid(row=0, column=2, sticky="e")
         self.output_path_label = ctk.CTkLabel(box, text="", font=F(11), text_color=MUTED, anchor="w", wraplength=330, justify="left")
         self.output_path_label.grid(row=1, column=0, columnspan=3, sticky="ew", pady=(4, 0))
         ctk.CTkCheckBox(box, text="Elimina gli originali dopo la conversione", variable=self.cv["delete_original"],
@@ -460,69 +473,78 @@ class App(ctk.CTk, TkinterDnD.DnDWrapper):
         self._sync_convert()
         self._set_status(f"Preset «{name}» applicato", MUTED)
 
+    def _positive_int(self, var, label):
+        try:
+            value = int(var.get().strip())
+        except ValueError:
+            value = 0
+        if value < 1:
+            raise ValueError(f"{label}: inserisci un numero intero maggiore di zero")
+        return value
+
     def _convert_options(self):
-        def num(var, default=0):
-            try:
-                return int(float(var.get() or default))
-            except ValueError:
-                return default
+        resizing = self.cv["resize_mode"].get() != "Nessuno"
+        resize_value = self._positive_int(self.cv["resize_value"], "Dimensioni") if resizing else 1920
+        max_kb = self._positive_int(self.cv["max_kb"], "Peso massimo") if self.cv["max_kb"].get().strip() else 0
         o = core.ConvertOptions(
             out_format=self.cv["out_format"].get(), quality=int(self.cv["quality"].get()),
-            resize_mode=self.cv["resize_mode"].get(), resize_value=max(1, num(self.cv["resize_value"], 1920)),
-            max_kb=max(0, num(self.cv["max_kb"])), metadata=self.cv["metadata"].get(),
+            resize_mode=self.cv["resize_mode"].get(), resize_value=resize_value,
+            max_kb=max_kb, metadata=self.cv["metadata"].get(),
             watermark=self.cv["watermark"].get(), watermark_pos=self.cv["watermark_pos"].get(),
             watermark_opacity=int(self.cv["watermark_opacity"].get()), output=self.cv["output"].get(),
             suffix=self.cv["suffix"].get(), delete_original=self.cv["delete_original"].get())
         self.cfg["convert"] = {k: getattr(o, k) for k in ("out_format", "quality", "resize_mode", "resize_value",
                                                           "max_kb", "metadata", "watermark", "watermark_pos",
                                                           "watermark_opacity", "output", "suffix")}
-        settings.save(self.cfg)
+        self._save_cfg()
         return o
 
     def run_convert(self):
         targets = self._targets()
-        if not targets:
+        if not targets or self._is_busy():
             return
-        opts = self._convert_options()
+        try:
+            opts = self._convert_options()
+        except ValueError as e:
+            self._set_status(f"✕ {e}", DANGER)
+            return
         if opts.delete_original and not messagebox.askyesno(
                 APP_NAME, f"Gli originali di {len(targets)} file verranno eliminati dopo la conversione.\nContinuare?"):
             return
-        totals = {"before": 0, "after": 0}
-
-        def work(path):
-            out, b, a = core.convert_image(path, opts)
-            totals["before"] += b
-            totals["after"] += a
-            return out
-
         def done(results, errors):
-            outs = [r for r in results.values() if r]
-            for src, out in results.items():
-                if opts.delete_original:
-                    self._replace_path(src, out)
-            if outs:
-                self.last_output_dir = os.path.dirname(outs[0])
-            saved = totals["before"] - totals["after"]
-            pct = (saved / totals["before"] * 100) if totals["before"] else 0
-            msg = f"✓ {len(outs)} file · {core.human_size(totals['before'])} → {core.human_size(totals['after'])}"
+            ok = {src: r for src, r in results.items() if r}
+            if opts.delete_original:
+                self._replace_paths({src: r[0] for src, r in ok.items()})
+            if ok:
+                self.last_output_dir = os.path.dirname(next(iter(ok.values()))[0])
+            before = sum(r[1] for r in ok.values())
+            after = sum(r[2] for r in ok.values())
+            pct = ((before - after) / before * 100) if before else 0
+            msg = f"✓ {len(ok)} file · {core.human_size(before)} → {core.human_size(after)}"
             msg += f" ({'−' if pct >= 0 else '+'}{abs(pct):.0f}%)"
             self._finish(msg, errors)
 
-        self.run_batch("Conversione", targets, work, done)
+        self.run_batch("Conversione", targets, lambda p: core.convert_image(p, opts), done)
 
     # ------------------------------------------------------------ pagina: collage
 
     def _page_collage(self):
         outer, body, action = self._page_frame()
-        s = self.cfg.get("collage", {})
+        s = settings.merge(self.cfg["collage"], {
+            "mode": "Unico collage", "layout": "Griglia", "columns": "Auto", "fit": "Adatta",
+            "spacing": 16, "margin": 16, "bg": "#FFFFFF",
+        }, {"mode": ("Unico collage", "A coppie"), "layout": core.LAYOUTS, "fit": core.FITS,
+            "columns": ("Auto", "1", "2", "3", "4", "5", "6"), "spacing": range(101), "margin": range(101)})
+        if not re.fullmatch(r"#[0-9a-fA-F]{6}", s["bg"]):
+            s["bg"] = "#FFFFFF"
         self.cl = {
-            "mode": ctk.StringVar(value=s.get("mode", "Unico collage")),
-            "layout": ctk.StringVar(value=s.get("layout", "Griglia")),
-            "columns": ctk.StringVar(value=s.get("columns", "Auto")),
-            "fit": ctk.StringVar(value=s.get("fit", "Adatta")),
-            "spacing": ctk.IntVar(value=s.get("spacing", 16)),
-            "margin": ctk.IntVar(value=s.get("margin", 16)),
-            "bg": ctk.StringVar(value=s.get("bg", "#FFFFFF")),
+            "mode": ctk.StringVar(value=s["mode"]),
+            "layout": ctk.StringVar(value=s["layout"]),
+            "columns": ctk.StringVar(value=s["columns"]),
+            "fit": ctk.StringVar(value=s["fit"]),
+            "spacing": ctk.IntVar(value=s["spacing"]),
+            "margin": ctk.IntVar(value=s["margin"]),
+            "bg": ctk.StringVar(value=s["bg"]),
         }
         box = self._section(body, outer, "Modalità",
                             "«A coppie» crea un collage ogni 2 file nell'ordine della lista (es. fronte + retro). "
@@ -530,10 +552,10 @@ class App(ctk.CTk, TkinterDnD.DnDWrapper):
         self._seg(box, ["Unico collage", "A coppie"], self.cl["mode"]).grid(row=0, column=0, sticky="ew")
 
         box = self._section(body, outer, "Disposizione")
-        self._seg(box, ["Griglia", "Orizzontale", "Verticale"], self.cl["layout"]).grid(row=0, column=0, columnspan=2, sticky="ew")
+        self._seg(box, list(core.LAYOUTS), self.cl["layout"]).grid(row=0, column=0, columnspan=2, sticky="ew")
         box.grid_columnconfigure(1, weight=1)
         self._labeled(box, 1, "Colonne (griglia)", self._option(box, ["Auto", "1", "2", "3", "4", "5", "6"], self.cl["columns"], width=100))
-        self._labeled(box, 2, "Adattamento", self._seg(box, ["Adatta", "Riempi"], self.cl["fit"]))
+        self._labeled(box, 2, "Adattamento", self._seg(box, list(core.FITS), self.cl["fit"]))
 
         box = self._section(body, outer, "Spazi")
         box.grid_columnconfigure(1, weight=1)
@@ -570,7 +592,7 @@ class App(ctk.CTk, TkinterDnD.DnDWrapper):
     def _collage_kwargs(self):
         cols = self.cl["columns"].get()
         self.cfg["collage"] = {k: v.get() for k, v in self.cl.items()}
-        settings.save(self.cfg)
+        self._save_cfg()
         return dict(layout=self.cl["layout"].get(), columns=0 if cols == "Auto" else int(cols),
                     spacing=int(self.cl["spacing"].get()), margin=int(self.cl["margin"].get()),
                     bg=self.cl["bg"].get(), fit=self.cl["fit"].get())
@@ -593,15 +615,16 @@ class App(ctk.CTk, TkinterDnD.DnDWrapper):
             img = core.build_collage(group, **kw)
             self.events.put(("call", lambda: self._show_image_window(img, "Anteprima collage")))
             self.events.put(("call", lambda: self._set_status("Anteprima pronta", MUTED)))
-        self.pool.submit(self._guard(job))
+        self.preview_pool.submit(self._guard(job))
 
     def run_collage(self):
         targets = self._targets(minimum=2)
-        if not targets:
+        if not targets or self._is_busy():
             return
         groups = self._collage_groups(targets)
+        paired = self.cl["mode"].get() == "A coppie"
         kw = self._collage_kwargs()
-        if len(groups) == 1:
+        if not paired:
             first = groups[0][0]
             name = f"collage_{datetime.now():%Y%m%d_%H%M%S}.jpg"
             dest = filedialog.asksaveasfilename(title="Salva collage", initialdir=os.path.dirname(first),
@@ -615,18 +638,16 @@ class App(ctk.CTk, TkinterDnD.DnDWrapper):
         def work(group):
             img = core.build_collage(group, **kw)
             if dest:
-                if dest.lower().endswith(".png"):
-                    img.save(core.unique_path(dest), "PNG", optimize=True)
-                    return dest
-                return core.save_jpeg(img, dest)
+                return core.save_image(img, dest)
             stem = os.path.splitext(os.path.basename(group[0]))[0]
-            return core.save_jpeg(img, os.path.join(os.path.dirname(group[0]), f"{stem}_collage.jpg"))
+            return core.save_image(img, os.path.join(os.path.dirname(group[0]), f"{stem}_collage.jpg"))
 
         def done(results, errors):
             outs = [r for r in results.values() if r]
             if outs:
                 self.last_output_dir = os.path.dirname(outs[0])
-            self._finish(f"✓ {len(outs)} collage creati", errors)
+            leftover = " · l'ultimo file è senza coppia" if paired and len(targets) % 2 else ""
+            self._finish(f"✓ {len(outs)} collage creati{leftover}", errors)
 
         self.run_batch("Collage", groups, work, done, key=lambda g: g[0])
 
@@ -657,7 +678,8 @@ class App(ctk.CTk, TkinterDnD.DnDWrapper):
         for i, tok in enumerate(["{nome}", "{n:03}", "{data}", "{ora}", "{cartella}", "{larghezza}x{altezza}"]):
             ctk.CTkButton(chips, text=tok, height=26, corner_radius=13, font=F(11), fg_color=SURFACE_2,
                           hover_color=BORDER, text_color=TEXT, command=lambda t=tok: self._insert_token(t)
-                          ).grid(row=i // 3, column=i % 3, padx=2, pady=2, sticky="ew")
+                          ).grid(row=i // 3 + i // 5, column=0 if i == 5 else i % 3, columnspan=3 if i == 5 else 1,
+                                 padx=2, pady=2, sticky="ew")
             chips.grid_columnconfigure(i % 3, weight=1)
 
         box = self._section(body, outer, "Opzioni")
@@ -665,7 +687,7 @@ class App(ctk.CTk, TkinterDnD.DnDWrapper):
         self._labeled(box, 0, "Numero iniziale", self._entry(box, self.rn["start"], width=80))
         self._labeled(box, 1, "Trova", self._entry(box, self.rn["find"], width=180))
         self._labeled(box, 2, "Sostituisci con", self._entry(box, self.rn["replace"], width=180))
-        self._labeled(box, 3, "Maiuscole", self._option(box, ["Invariato", "minuscolo", "MAIUSCOLO", "Iniziali Maiuscole"], self.rn["case"], width=180))
+        self._labeled(box, 3, "Maiuscole", self._option(box, list(core.CASES), self.rn["case"], width=180))
 
         box = self._section(body, outer, "Anteprima")
         self.rename_preview = ctk.CTkTextbox(box, height=240, font=ctk.CTkFont(family="Consolas", size=12),
@@ -688,33 +710,36 @@ class App(ctk.CTk, TkinterDnD.DnDWrapper):
             self.after_cancel(self._rn_job)
         self._rn_job = self.after(250, self._refresh_rename_preview)
 
-    def _rename_plan(self, paths):
+    def _rename_plan(self, paths, batch=None):
         try:
             start = int(self.rn["start"].get() or 1)
         except ValueError:
             start = 1
         return core.plan_rename(paths, self.rn["pattern"].get(), start, self.rn["case"].get(),
-                                self.rn["find"].get(), self.rn["replace"].get())
+                                self.rn["find"].get(), self.rn["replace"].get(), batch=batch)
 
     def _refresh_rename_preview(self):
         if not hasattr(self, "rename_preview") or self.current_page != "rename":
             return
-        targets = self._targets(quiet=True)[:40]
+        batch = self._targets(quiet=True)
+        targets = batch[:40]
         self.rename_preview.configure(state="normal")
         self.rename_preview.delete("1.0", "end")
         if not targets:
             self.rename_preview.insert("end", "Aggiungi dei file per vedere l'anteprima.")
         else:
             try:
-                for old, new in self._rename_plan(targets):
+                for old, new in self._rename_plan(targets, batch):
                     self.rename_preview.insert("end", f"{os.path.basename(old)}\n  → {os.path.basename(new)}\n")
+                if len(batch) > len(targets):
+                    self.rename_preview.insert("end", f"… e altri {len(batch) - len(targets)} file")
             except Exception as e:
                 self.rename_preview.insert("end", f"Schema non valido: {e}")
         self.rename_preview.configure(state="disabled")
 
     def run_rename(self):
         targets = self._targets()
-        if not targets:
+        if not targets or self._is_busy():
             return
         try:
             plan = self._rename_plan(targets)
@@ -722,8 +747,7 @@ class App(ctk.CTk, TkinterDnD.DnDWrapper):
         except Exception as e:
             messagebox.showerror(APP_NAME, f"Rinomina interrotta: {e}")
             return
-        for old, new in done:
-            self._replace_path(old, new)
+        self._replace_paths(dict(done))
         if done:
             self.undo_stack.append(done)
         self._refresh_rename_preview()
@@ -733,10 +757,16 @@ class App(ctk.CTk, TkinterDnD.DnDWrapper):
         if not self.undo_stack:
             self._set_status("Niente da annullare", MUTED)
             return
-        batch = self.undo_stack.pop()
-        reverted = core.apply_rename([(new, old) for old, new in reversed(batch) if os.path.exists(new)])
-        for new, old in reverted:
-            self._replace_path(new, old)
+        if self._is_busy():
+            return
+        batch = [(new, old) for old, new in self.undo_stack[-1] if os.path.exists(new)]
+        try:
+            reverted = core.apply_rename(batch)
+        except OSError as e:
+            messagebox.showerror(APP_NAME, f"Annullamento non riuscito, i nomi non sono cambiati: {e}")
+            return
+        self.undo_stack.pop()
+        self._replace_paths(dict(reverted))
         self._refresh_rename_preview()
         self._set_status(f"↶ Ripristinati {len(reverted)} nomi", SUCCESS)
 
@@ -750,7 +780,8 @@ class App(ctk.CTk, TkinterDnD.DnDWrapper):
                                        corner_radius=8, wrap="word")
         self.meta_box.grid(row=0, column=0, sticky="ew")
 
-        box = self._section(body, outer, "Pulizia", "I JPEG vengono puliti senza ricompressione: qualità identica. "
+        box = self._section(body, outer, "Pulizia", "JPG, PNG, WEBP e GIF: qualità identica, senza ricompressione. "
+                                                    "Orientamento e profilo colore restano. "
                                                     "Utile prima di pubblicare o vendere online.")
         self._seg(box, ["Rimuovi tutti", "Solo GPS"], self.mt["mode"]).grid(row=0, column=0, sticky="ew")
         self._seg(box, ["Copia _clean", "Sovrascrivi"], self.mt["dest"]).grid(row=1, column=0, sticky="ew", pady=(8, 0))
@@ -777,26 +808,26 @@ class App(ctk.CTk, TkinterDnD.DnDWrapper):
 
     def run_strip(self):
         targets = self._targets()
-        if not targets:
+        if not targets or self._is_busy():
             return
         mode = "gps" if self.mt["mode"].get() == "Solo GPS" else "all"
         overwrite = self.mt["dest"].get() == "Sovrascrivi"
+        if overwrite and not messagebox.askyesno(
+                APP_NAME, f"I metadati verranno tolti direttamente da {len(targets)} file, senza copia.\nContinuare?"):
+            return
 
         def work(path):
             if overwrite:
-                out = core.strip_metadata(path, mode)
-            else:
-                stem, ext = os.path.splitext(path)
-                out = core.strip_metadata(path, mode, core.unique_path(f"{stem}_clean{ext}"))
-            return out
+                return core.strip_metadata(path, mode)
+            stem, ext = os.path.splitext(path)
+            return core.strip_metadata(path, mode, f"{stem}_clean{ext}")
 
         def done(results, errors):
             outs = [r for r in results.values() if r]
             if outs:
                 self.last_output_dir = os.path.dirname(outs[0])
-            for src, out in results.items():
-                if overwrite and out and out != src and os.path.exists(out):
-                    self._replace_path(src, out)
+            if overwrite:
+                self._replace_paths({p: p for p in outs})
             self._refresh_meta()
             self._finish(f"✓ Metadati rimossi da {len(outs)} file", errors)
 
@@ -857,7 +888,7 @@ class App(ctk.CTk, TkinterDnD.DnDWrapper):
 
     def run_psa(self, step):
         targets = self._targets()
-        if not targets:
+        if not targets or self._is_busy():
             return
         key, model = self.cfg.get("api_key"), self.cfg.get("model")
         if not key:
@@ -869,7 +900,7 @@ class App(ctk.CTk, TkinterDnD.DnDWrapper):
         def after_analysis(results, errors):
             self.psa_results.update({p: r for p, r in results.items() if r})
             self._render_psa()
-            if step == "analyze" or errors and not any(p in self.psa_results for p in targets):
+            if step == "analyze" or not any(p in self.psa_results for p in targets):
                 self._finish(f"✓ {len(results) - len(errors)} carte analizzate", errors)
                 return
             ready = {p: self.psa_results[p] for p in targets if p in self.psa_results}
@@ -881,46 +912,22 @@ class App(ctk.CTk, TkinterDnD.DnDWrapper):
             after_analysis({}, [])
 
     def _psa_rename(self, ready, prev_errors):
-        cards = ai.group_cards(ready)
-        plan, taken = [], set()
-        for card in cards:
-            info = dict(card["info"])
-            if card["back"] and not card["front"] and not info.get("name") and info.get("serial"):
-                info.update(self._find_front_in_folder(card["back"], info["serial"]) or {})
-            stem = ai.card_stem(info)
-            for side in ("front", "back"):
-                src = card[side]
-                if src:
-                    ext = os.path.splitext(src)[1].lower()
-                    dst = os.path.join(os.path.dirname(src), f"{stem}_{side}{ext}")
-                    if os.path.normcase(dst) != os.path.normcase(src):
-                        base, k = dst, 1
-                        while os.path.exists(dst) or os.path.normcase(dst) in taken:
-                            dst = f"{os.path.splitext(base)[0]}_{k}{ext}"
-                            k += 1
-                    taken.add(os.path.normcase(dst))
-                    plan.append((src, dst))
-        done = core.apply_rename(plan)
-        for old, new in done:
-            self._replace_path(old, new)
+        try:
+            done = core.apply_rename(ai.plan_card_rename(ai.group_cards(ready)))
+        except OSError as e:
+            self._finish("Rinomina non riuscita, i nomi non sono cambiati", prev_errors + [str(e)])
+            return
+        self._replace_paths(dict(done))
         if done:
             self.undo_stack.append(done)
+            self.last_output_dir = os.path.dirname(done[0][1])
         self._render_psa()
         self._finish(f"✓ {len(done)} file rinominati (annullabile da «Rinomina»)", prev_errors)
 
-    def _find_front_in_folder(self, back_path, serial):
-        """Retro senza fronte nel lotto: cerca nella cartella un file *_XXX_front già rinominato."""
-        last3 = serial[-3:].zfill(3)
-        for f in os.listdir(os.path.dirname(back_path)):
-            stem = os.path.splitext(f)[0]
-            parts = stem.split("_")
-            if stem.endswith("_front") and len(parts) >= 4 and parts[-2] == last3:
-                return {"name": "_".join(parts[:-3]), "number": parts[-3]}
-        return None
-
     def _psa_collage(self, ready, prev_errors):
-        cards = [c for c in ai.group_cards(ready) if c["front"] and c["back"]]
-        unpaired = sum(1 for c in ai.group_cards(ready) if not (c["front"] and c["back"]))
+        groups = ai.group_cards(ready)
+        cards = [c for c in groups if c["front"] and c["back"]]
+        unpaired = len(groups) - len(cards)
         if not cards:
             self._finish("Nessuna coppia fronte/retro trovata", prev_errors)
             return
@@ -929,10 +936,8 @@ class App(ctk.CTk, TkinterDnD.DnDWrapper):
         def work(card):
             img = core.build_collage([card["front"], card["back"]], layout="Orizzontale", spacing=spacing,
                                      margin=spacing, bg="#FFFFFF", fit="Adatta", max_cell=3000)
-            info = card["info"]
-            name = core.sanitize(info.get("name") or "Unknown").replace(" ", "_")
-            fname = f"{name}_{info.get('number') or '000'}_{info.get('serial') or '000'}.jpg"
-            return core.save_jpeg(img, os.path.join(os.path.dirname(card["front"]), fname), quality=95)
+            path = os.path.join(os.path.dirname(card["front"]), ai.collage_name(card["info"]))
+            return core.save_image(img, path, quality=95)
 
         def done(results, errors):
             outs = [r for r in results.values() if r]
@@ -950,9 +955,9 @@ class App(ctk.CTk, TkinterDnD.DnDWrapper):
     def _page_settings(self):
         outer, body, action = self._page_frame()
         self.st_key = ctk.StringVar(value=self.cfg.get("api_key", ""))
-        self.st_model = ctk.StringVar(value=self.cfg.get("model", "google/gemini-2.5-flash"))
+        self.st_model = ctk.StringVar(value=self.cfg["model"])
         box = self._section(body, outer, "OpenRouter (Carte PSA)",
-                            "La chiave è salvata solo su questo PC in " + settings.PATH)
+                            "La chiave è salvata solo su questo PC, cifrata per il tuo utente Windows, in\n%APPDATA%\\PhotoSuite\\settings.json")
         box.grid_columnconfigure(0, weight=1)
         self.key_entry = self._entry(box, self.st_key)
         self.key_entry.configure(show="•")
@@ -964,12 +969,12 @@ class App(ctk.CTk, TkinterDnD.DnDWrapper):
 
         box = self._section(body, outer, "Scorciatoie")
         tips = ("Trascina file o cartelle nella finestra\nCtrl+O  aggiungi file\nCtrl+A  seleziona tutto\n"
-                "Canc  rimuovi dalla lista\nDoppio clic  apri il file\n\nLe azioni lavorano sui file selezionati; "
+                "Canc  rimuovi dalla lista\nDoppio clic  apri il file\n\nLe azioni lavorano sui file selezionati;\n"
                 "senza selezione, su tutta la lista.")
         ctk.CTkLabel(box, text=tips, font=F(12), text_color=MUTED, justify="left", anchor="w").grid(row=0, column=0, sticky="w")
 
         box = self._section(body, outer, "Informazioni")
-        ctk.CTkLabel(box, text=f"{APP_NAME} {VERSION}", font=F(12), text_color=MUTED, anchor="w").grid(row=0, column=0, sticky="w")
+        ctk.CTkLabel(box, text=f"{APP_NAME} {__version__}", font=F(12), text_color=MUTED, anchor="w").grid(row=0, column=0, sticky="w")
 
         self._btn(action, "Salva impostazioni", self._save_settings, primary=True, height=44).grid(row=0, column=0, sticky="ew")
         return outer
@@ -979,23 +984,19 @@ class App(ctk.CTk, TkinterDnD.DnDWrapper):
 
     def _save_settings(self):
         self.cfg["api_key"] = self.st_key.get().strip()
-        self.cfg["model"] = self.st_model.get().strip() or "google/gemini-2.5-flash"
-        settings.save(self.cfg)
-        self._set_status("✓ Impostazioni salvate", SUCCESS)
+        self.cfg["model"] = self.st_model.get().strip() or settings.DEFAULT_MODEL
+        if self._save_cfg():
+            self._set_status("✓ Impostazioni salvate", SUCCESS)
 
     def _test_key(self):
         key = self.st_key.get().strip()
         self._set_status("Verifica in corso…", MUTED)
 
         def job():
-            try:
-                data = ai.test_key(key, self.st_model.get())
-                usage = data.get("usage")
-                msg = "✓ Chiave valida" + (f" · utilizzo ${usage:.2f}" if isinstance(usage, (int, float)) else "")
-                self.events.put(("call", lambda: self._set_status(msg, SUCCESS)))
-            except Exception as e:
-                self.events.put(("call", lambda: self._set_status(f"✕ {e}", DANGER)))
-        self.pool.submit(job)
+            usage = ai.test_key(key).get("usage")
+            msg = "✓ Chiave valida" + (f" · utilizzo ${usage:.2f}" if isinstance(usage, (int, float)) else "")
+            self.events.put(("call", lambda: self._set_status(msg, SUCCESS)))
+        self.preview_pool.submit(self._guard(job))
 
     # ------------------------------------------------------------ coda file
 
@@ -1017,34 +1018,45 @@ class App(ctk.CTk, TkinterDnD.DnDWrapper):
         recursive = self.recursive_var.get()
         if recursive != self.cfg.get("recursive"):
             self.cfg["recursive"] = recursive
-            settings.save(self.cfg)
-        new = []
-        known = set(self.files)
-        for p in paths:
-            p = os.path.normpath(p)
-            items = core.scan_folder(p, recursive) if os.path.isdir(p) else ([p] if core.is_image(p) else [])
-            for f in items:
-                if f not in known:
-                    known.add(f)
-                    new.append(f)
-        for f in new:
+            self._save_cfg()
+        paths = [os.path.abspath(p) for p in paths]
+        self._set_status("Leggo i file…", MUTED)
+
+        def job():  # una cartella di rete o molto grande non deve bloccare la finestra
+            found, failed = [], []
+            for p in paths:
+                try:
+                    if os.path.isdir(p):
+                        found += core.scan_folder(p, recursive)
+                    elif core.is_image(p):
+                        found.append(p)
+                except OSError as e:
+                    failed.append(f"{os.path.basename(p)}: {e.strerror or e}")
+            self.events.put(("call", lambda: self._insert_files(found, failed)))
+        self.pool.submit(self._guard(job))
+
+    def _insert_files(self, found, failed):
+        known = {os.path.normcase(p) for p in self.files}
+        added = 0
+        for f in found:
+            key = os.path.normcase(f)
+            if key in known:
+                continue
+            known.add(key)
+            added += 1
             self.files.append(f)
             self.tree.insert("", "end", iid=f, text="  " + os.path.basename(f), values=("…", "", ""))
             self.pool.submit(self._load_thumb, f)
         self._refresh_counts()
-        if new:
-            self._set_status(f"Aggiunti {len(new)} file", MUTED)
-        elif paths:
-            self._set_status("Nessuna nuova immagine trovata", MUTED)
+        if failed:
+            self._set_status("✕ Non leggibile: " + "; ".join(failed[:3]), DANGER)
+        else:
+            self._set_status(f"Aggiunti {added} file" if added else "Nessuna nuova immagine trovata", MUTED)
 
     def _load_thumb(self, path):
         try:
             info = core.image_info(path)
-            with Image.open(path) as im:
-                im.draft("RGB", (96, 96))
-                im = im.copy()
-            im = ImageOps.exif_transpose(im)
-            im.thumbnail((34, 34))
+            im = core.open_image(path, (34, 34))
             canvas = Image.new("RGBA", (36, 36), (0, 0, 0, 0))
             canvas.paste(im.convert("RGBA"), ((36 - im.width) // 2, (36 - im.height) // 2))
             self.events.put(("thumb", (path, canvas, info)))
@@ -1055,37 +1067,44 @@ class App(ctk.CTk, TkinterDnD.DnDWrapper):
         if not self.tree.exists(path):
             return
         self.info[path] = info
-        vals = (info["format"], f"{info['size'][0]} × {info['size'][1]}" if info["size"][0] else "illeggibile",
-                core.human_size(info["bytes"]) if info["bytes"] else "")
-        self.tree.item(path, values=vals)
+        self.tree.item(path, values=self._row_values(info))
         if img is not None:
             photo = ImageTk.PhotoImage(img)
             self.thumbs[path] = photo
             self.tree.item(path, image=photo)
-        self._refresh_counts()
+
+    def _on_delete_key(self):
+        if not self._typing():
+            self.remove_selected()
 
     def remove_selected(self):
-        if self._typing():
+        selected = set(self.tree.selection())
+        if not selected:
             return
-        sel = self.tree.selection()
-        for p in sel:
-            self.tree.delete(p)
-            self.files.remove(p)
+        self.tree.delete(*selected)
+        self.files = [p for p in self.files if p not in selected]
+        for p in selected:
             self.thumbs.pop(p, None)
+            self.info.pop(p, None)
         self._refresh_counts()
 
     def _typing(self):
-        return self.focus_get().__class__.__name__ in ("Entry", "Text")
+        try:
+            return self.focus_get().__class__.__name__ in ("Entry", "Text")
+        except KeyError:  # il menu a tendina aperto non è un widget noto a tkinter
+            return False
 
     def clear_files(self):
         self.tree.delete(*self.tree.get_children())
         self.files.clear()
         self.thumbs.clear()
+        self.info.clear()
         self._refresh_counts()
         self._show_preview(None)
 
     def move_selected(self, delta):
-        sel = [p for p in self.files if p in self.tree.selection()]
+        selection = set(self.tree.selection())
+        sel = [p for p in self.files if p in selection]
         if not sel:
             return
         order = sel if delta < 0 else list(reversed(sel))
@@ -1097,34 +1116,38 @@ class App(ctk.CTk, TkinterDnD.DnDWrapper):
                 self.tree.move(p, "", j)
         self.tree.see(sel[0])
 
-    def _replace_path(self, old, new):
-        if old not in self.files:
+    def _replace_paths(self, mapping):
+        """Aggiorna la lista dopo una rinomina o una sostituzione. Il lotto si applica tutto insieme:
+        con nomi che scalano (1→2, 2→3) un file alla volta si scontrerebbe con il successivo."""
+        mapping = {old: new for old, new in mapping.items() if old in self.files and os.path.exists(new)}
+        if not mapping:
             return
-        i = self.files.index(old)
-        if new is None or not os.path.exists(new):
-            return
-        if new in self.files and new != old:  # già presente: togli il duplicato
-            self.files.pop(i)
-            self.tree.delete(old)
-            return
-        self.files[i] = new
-        if old in self.psa_results:
-            self.psa_results[new] = self.psa_results.pop(old)
-        sel = old in self.tree.selection()
-        image = self.thumbs.pop(old, None)
-        self.tree.delete(old)
-        self.tree.insert("", i, iid=new, text="  " + os.path.basename(new), values=("…", "", ""),
-                         image=image if image else "")
-        if image:
-            self.thumbs[new] = image
-        if sel:
-            self.tree.selection_add(new)
-        self.pool.submit(self._load_thumb, new)
+        selected = {mapping.get(p, p) for p in self.tree.selection()}
+        thumbs = {mapping.get(p, p): t for p, t in self.thumbs.items()}
+        moved = {new: self.psa_results.pop(old) for old, new in mapping.items() if old in self.psa_results}
+        self.psa_results.update(moved)
+        self.files = list(dict.fromkeys(mapping.get(p, p) for p in self.files))
+        self.info = {mapping.get(p, p): i for p, i in self.info.items()}
+        self.thumbs = thumbs
+        self.tree.delete(*self.tree.get_children())
+        for p in self.files:
+            self.tree.insert("", "end", iid=p, text="  " + os.path.basename(p), image=thumbs.get(p, ""),
+                             values=self._row_values(self.info.get(p)))
+        self.tree.selection_set([p for p in self.files if p in selected])
+        for new in mapping.values():
+            self.pool.submit(self._load_thumb, new)
+        self._refresh_counts()
+
+    def _row_values(self, info):
+        if not info:
+            return "…", "", ""
+        w, h = info["size"]
+        return info["format"], f"{w} × {h}" if w else "illeggibile", core.human_size(info["bytes"]) if info["bytes"] else ""
 
     def _refresh_counts(self):
         n = len(self.files)
         total = sum(self.info.get(p, {}).get("bytes", 0) for p in self.files)
-        self.count_label.configure(text=f"{n} {'file' if n != 1 else 'file'} · {core.human_size(total)}" if n else "")
+        self.count_label.configure(text=f"{n} file · {core.human_size(total)}" if n else "")
         if n:
             self.empty.place_forget()
         else:
@@ -1174,10 +1197,11 @@ class App(ctk.CTk, TkinterDnD.DnDWrapper):
             return
 
         def job():
-            img = core.open_image(path)
-            img.thumbnail((300, 200))
+            if token != self._preview_token:  # nel frattempo è stato selezionato altro
+                return
+            img = core.open_image(path, (300, 200))
             self.events.put(("call", lambda: self._set_preview(token, path, img)))
-        self.pool.submit(self._guard(job))
+        self.preview_pool.submit(self._guard(job))
 
     def _set_preview(self, token, path, img):
         if token != self._preview_token:
@@ -1210,19 +1234,24 @@ class App(ctk.CTk, TkinterDnD.DnDWrapper):
             try:
                 fn()
             except Exception as e:
-                self.events.put(("call", lambda: self._set_status(f"✕ {e}", DANGER)))
+                message = f"✕ {e}"  # «e» non esiste più quando la lambda viene eseguita
+                self.events.put(("call", lambda: self._set_status(message, DANGER)))
         return wrapped
 
-    def run_batch(self, title, items, work, done, key=lambda x: x, workers=2):
+    def _is_busy(self):
         if self.busy:
             self._set_status("Attendi la fine dell'operazione in corso", DANGER)
+        return self.busy
+
+    def run_batch(self, title, items, work, done, key=lambda x: x, workers=2):
+        if self._is_busy():
             return
         self.busy = True
+        self.last_output_dir = None
         self.open_btn.grid_remove()
         self.progress.set(0)
         total = len(items)
         self._set_status(f"{title}: 0 / {total}", MUTED)
-        started = time.time()
 
         def runner():
             results, errors = {}, []
@@ -1230,6 +1259,8 @@ class App(ctk.CTk, TkinterDnD.DnDWrapper):
             count = [0]
 
             def one(item):
+                if self.cancelled.is_set():
+                    return
                 k = key(item)
                 try:
                     res = work(item)
@@ -1245,32 +1276,40 @@ class App(ctk.CTk, TkinterDnD.DnDWrapper):
 
             with ThreadPoolExecutor(max_workers=workers) as ex:
                 list(ex.map(one, items))
-            self.events.put(("done", (done, results, errors, time.time() - started)))
+            self.events.put(("done", (done, results, errors)))
 
         threading.Thread(target=runner, daemon=True).start()
 
     def _pump_events(self):
+        thumbs_changed = False
         try:
-            while True:
+            for _ in range(200):  # a lotti, per lasciare respiro alla finestra
                 kind, data = self.events.get_nowait()
-                if kind == "thumb":
-                    self._apply_thumb(*data)
-                elif kind == "progress":
-                    title, c, total = data
-                    self.progress.set(c / total)
-                    self._set_status(f"{title}: {c} / {total}", MUTED)
-                elif kind == "done":
-                    done, results, errors, elapsed = data
-                    self.busy = False
-                    try:
-                        done(results, errors)
-                    except Exception as e:
-                        self._set_status(f"✕ {e}", DANGER)
-                elif kind == "call":
-                    data()
+                thumbs_changed |= kind == "thumb"
+                try:
+                    self._handle_event(kind, data)
+                except Exception:
+                    self.report_callback_exception(*sys.exc_info())
         except queue.Empty:
             pass
-        self.after(50, self._pump_events)
+        finally:
+            if thumbs_changed:
+                self._refresh_counts()
+            self.after(50, self._pump_events)
+
+    def _handle_event(self, kind, data):
+        if kind == "thumb":
+            self._apply_thumb(*data)
+        elif kind == "progress":
+            title, count, total = data
+            self.progress.set(count / total)
+            self._set_status(f"{title}: {count} / {total}", MUTED)
+        elif kind == "done":
+            done, results, errors = data
+            self.busy = False
+            done(results, errors)
+        elif kind == "call":
+            data()
 
     def _finish(self, msg, errors):
         self.progress.set(1)
@@ -1293,7 +1332,7 @@ class App(ctk.CTk, TkinterDnD.DnDWrapper):
         mode = "dark" if value == "Scuro" else "light"
         ctk.set_appearance_mode(mode)
         self.cfg["appearance"] = mode
-        settings.save(self.cfg)
+        self._save_cfg()
         self.after(50, self._style_tree)
 
     def _style_tree(self):
@@ -1311,7 +1350,12 @@ class App(ctk.CTk, TkinterDnD.DnDWrapper):
         style.layout("Suite.Treeview", [("Suite.Treeview.treearea", {"sticky": "nswe"})])
 
     def _on_close(self):
+        if self.busy and not messagebox.askyesno(
+                APP_NAME, "C'è un'operazione in corso.\nInterromperla e chiudere? I file già elaborati restano."):
+            return
+        self.cancelled.set()
         self.pool.shutdown(wait=False, cancel_futures=True)
+        self.preview_pool.shutdown(wait=False, cancel_futures=True)
         self.destroy()
 
 

@@ -2,14 +2,18 @@
 import base64
 import io
 import json
+import os
 import re
+import time
 
 import requests
-from PIL import Image
 
 from . import core
 
 API_URL = "https://openrouter.ai/api/v1/chat/completions"
+KEY_URL = "https://openrouter.ai/api/v1/key"
+RETRY_STATUS = {429, 500, 502, 503, 504}
+ATTEMPTS = 3
 
 PROMPT = """Analizza questa foto di una carta collezionabile gradata PSA (slab).
 Determina se è il FRONTE (si vede l'illustrazione della carta e l'etichetta PSA con nome, numero e voto)
@@ -24,11 +28,33 @@ class AIError(Exception):
 
 
 def _encode(path, max_side=1600):
-    img = core.open_image(path)
-    img.thumbnail((max_side, max_side))
+    img = core.open_image(path, (max_side, max_side))
+    img = core.flatten(img)
+    img.info = {}  # commenti e altri metadati non devono uscire dal PC
     buf = io.BytesIO()
-    img.convert("RGB").save(buf, "JPEG", quality=88)
+    img.save(buf, "JPEG", quality=88)
     return base64.b64encode(buf.getvalue()).decode()
+
+
+def _request(method, url, api_key, timeout, payload=None):
+    headers = {"Authorization": f"Bearer {api_key}", "X-Title": "Photo Suite"}
+    for attempt in range(1, ATTEMPTS + 1):
+        try:
+            r = requests.request(method, url, headers=headers, json=payload, timeout=timeout, allow_redirects=False)
+        except (requests.RequestException, UnicodeError) as e:
+            # solo il tipo: il messaggio può contenere l'intestazione con la chiave
+            raise AIError(f"Connessione fallita ({type(e).__name__})") from e
+        if r.status_code not in RETRY_STATUS or attempt == ATTEMPTS:
+            break
+        time.sleep(2 ** attempt)
+    if r.status_code == 401:
+        raise AIError("Chiave API non valida (401)")
+    if r.status_code != 200:
+        raise AIError(f"API {r.status_code}: {r.text[:200]}")
+    try:
+        return r.json()
+    except ValueError as e:
+        raise AIError("Risposta dell'API non leggibile") from e
 
 
 def analyze_card(path, api_key, model):
@@ -42,61 +68,112 @@ def analyze_card(path, api_key, model):
         ]}],
         "temperature": 0,
     }
-    headers = {"Authorization": f"Bearer {api_key}", "Content-Type": "application/json",
-               "X-Title": "Photo Suite"}
+    reply = _request("POST", API_URL, api_key, 60, payload)
     try:
-        r = requests.post(API_URL, headers=headers, json=payload, timeout=60)
-    except requests.RequestException as e:
-        raise AIError(f"Connessione fallita: {e}") from e
-    if r.status_code != 200:
-        raise AIError(f"API {r.status_code}: {r.text[:200]}")
-    text = r.json()["choices"][0]["message"]["content"]
+        text = reply["choices"][0]["message"]["content"] or ""
+    except (KeyError, IndexError, TypeError) as e:
+        raise AIError("Risposta dell'API senza contenuto") from e
+    return parse_card(text)
+
+
+def parse_card(text):
+    """Il testo viene da un modello che legge una foto: ogni campo è ripulito prima dell'uso."""
     m = re.search(r"\{.*\}", text, re.S)
-    if not m:
+    try:
+        data = json.loads(m.group(0)) if m else None
+    except ValueError:
+        data = None
+    if not isinstance(data, dict):
         raise AIError(f"Risposta non valida: {text[:120]}")
-    data = json.loads(m.group(0))
-    serial = re.sub(r"\D", "", str(data.get("serial") or ""))
-    number = re.sub(r"[^\w-]", "", str(data.get("number") or "").split("/")[0])
+
+    def field(key):
+        value = data.get(key)
+        value = "" if value is None else str(value).strip()
+        return "" if value.lower() in ("null", "none") else value
+
     return {
-        "side": "back" if str(data.get("side", "")).lower().startswith("b") else "front",
-        "name": (data.get("name") or "").strip() or None,
-        "number": number or None,
-        "serial": serial or None,
-        "grade": str(data.get("grade") or "").strip() or None,
+        "side": "back" if field("side").lower().startswith("b") else "front",
+        "name": field("name")[:80] or None,
+        "number": re.sub(r"[^\w-]", "", field("number").split("/")[0])[:20] or None,
+        "serial": re.sub(r"[^0-9]", "", field("serial"))[:20] or None,
+        "grade": field("grade")[:20] or None,
     }
 
 
-def test_key(api_key, model):
-    headers = {"Authorization": f"Bearer {api_key}"}
-    r = requests.get("https://openrouter.ai/api/v1/key", headers=headers, timeout=15)
-    if r.status_code != 200:
-        raise AIError(f"Chiave non valida ({r.status_code})")
-    return r.json().get("data", {})
+def test_key(api_key):
+    if not api_key:
+        raise AIError("Inserisci prima una chiave")
+    reply = _request("GET", KEY_URL, api_key, 15)
+    data = reply.get("data") if isinstance(reply, dict) else None
+    return data if isinstance(data, dict) else {}
+
+
+# ---------------------------------------------------------------- abbinamento e nomi
+
+def _name_and_number(info):
+    name = core.sanitize(info.get("name") or "Unknown").replace(" ", "_")
+    return f"{name}_{info.get('number') or '000'}"
 
 
 def card_stem(info):
-    name = core.sanitize(info.get("name") or "Unknown").replace(" ", "_")
-    number = info.get("number") or "000"
-    last3 = (info.get("serial") or "000")[-3:].zfill(3)
-    return f"{name}_{number}_{last3}"
+    return f"{_name_and_number(info)}_{(info.get('serial') or '000')[-3:].zfill(3)}"
+
+
+def collage_name(info):
+    return f"{_name_and_number(info)}_{info.get('serial') or '000'}.jpg"
 
 
 def group_cards(results):
     """results: {path: info}. Raggruppa per seriale; un retro senza nome eredita i dati dal fronte.
+    Le foto doppie della stessa faccia diventano voci a parte, senza coppia.
     Restituisce lista di dict {front, back, info}."""
     cards = {}
-    orphans = []
+    unpaired = []
     for path, info in results.items():
+        side = info["side"]
         if not info.get("serial"):
-            orphans.append((path, info))
+            unpaired.append((path, side, info))
             continue
         card = cards.setdefault(info["serial"], {"front": None, "back": None, "info": {}})
-        card[info["side"]] = path if not card[info["side"]] else card[info["side"]]
+        if card[side]:
+            unpaired.append((path, side, card["info"]))
+            continue
+        card[side] = path
         for k in ("name", "number", "serial", "grade"):
-            if info.get(k) and (not card["info"].get(k) or info["side"] == "front"):
+            if info.get(k) and (not card["info"].get(k) or side == "front"):
                 card["info"][k] = info[k]
-    out = list(cards.values())
-    for path, info in orphans:
-        out.append({"front": path if info["side"] == "front" else None,
-                    "back": path if info["side"] == "back" else None, "info": info})
-    return out
+    return list(cards.values()) + [{"front": None, "back": None, side: path, "info": dict(info)}
+                                   for path, side, info in unpaired]
+
+
+def plan_card_rename(cards):
+    """Restituisce [(vecchio, nuovo)] con i nomi Nome_Numero_XXX_front / _back."""
+    moving = {os.path.normcase(c[side]) for c in cards for side in ("front", "back") if c[side]}
+    plan, taken = [], set()
+    for card in cards:
+        info = dict(card["info"])
+        if card["back"] and not card["front"] and not info.get("name") and info.get("serial"):
+            info.update(find_front_in_folder(card["back"], info["serial"]) or {})
+        stem = card_stem(info)
+        for side in ("front", "back"):
+            src = card[side]
+            if src:
+                ext = os.path.splitext(src)[1].lower()
+                target = os.path.join(os.path.dirname(src), f"{stem}_{side}{ext}")
+                plan.append((src, core.free_target(target, taken, moving)))
+    return plan
+
+
+def find_front_in_folder(back_path, serial):
+    """Retro senza fronte nel lotto: cerca nella cartella un file *_XXX_front già rinominato.
+    Se più carte diverse hanno le stesse tre cifre finali non sceglie."""
+    last3 = serial[-3:].zfill(3)
+    found = set()
+    for f in os.listdir(os.path.dirname(os.path.abspath(back_path))):
+        parts = os.path.splitext(f)[0].split("_")
+        if len(parts) >= 4 and parts[-1] == "front" and parts[-2] == last3 and core.is_image(f):
+            found.add(("_".join(parts[:-3]), parts[-3]))
+    if len(found) != 1:
+        return None
+    name, number = found.pop()
+    return {"name": name, "number": number}
