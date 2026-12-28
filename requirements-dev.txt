@@ -1,0 +1,4 @@
+-r requirements.txt
+pyinstaller>=6.21
+pytest>=9.0
+ruff>=0.17

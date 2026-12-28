@@ -1,8 +1,7 @@
 # -*- mode: python ; coding: utf-8 -*-
-from PyInstaller.utils.hooks import collect_data_files
-from PyInstaller.utils.hooks import collect_all
+from PyInstaller.utils.hooks import collect_all, collect_data_files
 
-datas = [('assets', 'assets')]
+datas = [(f'assets/{p}', 'assets') for p in ('*.png', '*.ico')]
 binaries = []
 hiddenimports = []
 datas += collect_data_files('customtkinter')
@@ -13,7 +12,7 @@ datas += tmp_ret[0]; binaries += tmp_ret[1]; hiddenimports += tmp_ret[2]
 
 
 a = Analysis(
-    ['PhotoSuite.py'],
+    ['Pixakeet.py'],
     pathex=[],
     binaries=binaries,
     datas=datas,
@@ -33,11 +32,11 @@ exe = EXE(
     a.binaries,
     a.datas,
     [],
-    name='PhotoSuite',
+    name='Pixakeet',
     debug=False,
     bootloader_ignore_signals=False,
     strip=False,
-    upx=True,
+    upx=False,
     upx_exclude=[],
     runtime_tmpdir=None,
     console=False,

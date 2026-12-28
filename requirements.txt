@@ -1,6 +1,6 @@
-Pillow>=11.0
-pillow-heif>=0.18
-customtkinter>=5.2
+# Pillow 13.0.0 e requests 2.33.0 correggono vulnerabilità note delle versioni precedenti
+Pillow>=13.0.0
+pillow-heif>=1.4.0
+customtkinter>=6.0
 tkinterdnd2>=0.4
-requests>=2.31
-pyinstaller>=6.0
+requests>=2.33.0
