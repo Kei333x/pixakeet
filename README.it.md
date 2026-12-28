@@ -155,6 +155,8 @@ Se arrivi da Photo Suite, le impostazioni si leggono da `%APPDATA%\PhotoSuite` f
 ├── requirements-dev.txt dipendenze per test, lint e build
 ├── pyproject.toml       configurazione di pytest e ruff
 ├── CHANGELOG.md         cronologia delle versioni
+├── LICENSE              licenza MIT, per il codice
+├── BRAND.md             ciò che la licenza non copre: nome e mascotte (in inglese)
 ├── .github\workflows\   test automatici su GitHub
 ├── assets\              icona, parrocchetto e scritta usati dall'app
 │   └── brand\           sorgenti dei disegni e render.py, che li rigenera con Chrome
@@ -210,4 +212,8 @@ Prepara `.venv`, esegue le prove e, se passano, produce `dist\Pixakeet.exe` (fil
 | Il primo avvio dell'exe è lento | È normale: l'exe a file unico si estrae in una cartella temporanea |
 | Windows SmartScreen blocca l'exe | *Ulteriori informazioni* → *Esegui comunque* (l'exe non è firmato digitalmente) |
 
-La cronologia delle versioni è in [CHANGELOG.md](CHANGELOG.md). Il carattere della scritta è un sottoinsieme rinominato di Merriweather Sans, con licenza [OFL](assets/brand/OFL-MerriweatherSans.txt).
+La cronologia delle versioni è in [CHANGELOG.md](CHANGELOG.md).
+
+## Licenza
+
+[MIT](LICENSE): puoi usare, modificare e ridistribuire il codice liberamente. È fornito così com'è, senza garanzie. Il nome e il parrocchetto non rientrano nella licenza MIT: vedi [BRAND.md](BRAND.md). Il carattere della scritta è un sottoinsieme rinominato di Merriweather Sans, con licenza [OFL](assets/brand/OFL-MerriweatherSans.txt).

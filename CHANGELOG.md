@@ -17,6 +17,9 @@
 - Scorciatoie: `Ctrl+1…6` cambia pagina, `Ctrl+Invio` preme il pulsante principale, `Alt+↑ ↓` sposta nella lista.
 - L'app avvisa quando non riesce a stare sotto il peso massimo richiesto.
 
+### Progetto
+- Il codice ha la licenza MIT. Nome e parrocchetto ne restano fuori: vedi `BRAND.md`.
+
 ### Cambia rispetto a prima
 - **Incompatibile:** gli originali vanno nel Cestino invece di essere eliminati. Dove il Cestino non c'è (rete, schede, chiavette) restano al loro posto, con un avviso.
 - **Incompatibile:** «Larghezza» e «Altezza» non ingrandiscono più le foto piccole, nemmeno con le ricette pronte. Per ingrandire si usa la percentuale.

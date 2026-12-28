@@ -155,6 +155,8 @@ If you come from Photo Suite, settings are read from `%APPDATA%\PhotoSuite` unti
 ├── requirements-dev.txt dependencies for tests, lint and build
 ├── pyproject.toml       pytest and ruff configuration
 ├── CHANGELOG.md         version history (in Italian)
+├── LICENSE              MIT license, for the code
+├── BRAND.md             what the license does not cover: name and mascot
 ├── .github\workflows\   automated tests on GitHub
 ├── assets\              icon, bird and wordmark used by the app
 │   └── brand\           sources of the drawings and render.py, which regenerates them with Chrome
@@ -210,4 +212,8 @@ Prepares `.venv`, runs the tests and, if they pass, produces `dist\Pixakeet.exe`
 | The first start of the exe is slow | This is normal: a single-file exe extracts itself to a temporary folder |
 | Windows SmartScreen blocks the exe | *More info* → *Run anyway* (the exe is not digitally signed) |
 
-The version history is in [CHANGELOG.md](CHANGELOG.md) (in Italian). The wordmark font is a renamed subset of Merriweather Sans, under the [OFL](assets/brand/OFL-MerriweatherSans.txt) license.
+The version history is in [CHANGELOG.md](CHANGELOG.md) (in Italian).
+
+## License
+
+[MIT](LICENSE): you can use, modify and redistribute the code freely. It is provided as is, without warranty. The name and the parakeet are not covered by the MIT license: see [BRAND.md](BRAND.md). The wordmark font is a renamed subset of Merriweather Sans, under the [OFL](assets/brand/OFL-MerriweatherSans.txt) license.
