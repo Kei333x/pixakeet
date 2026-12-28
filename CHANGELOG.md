@@ -5,6 +5,7 @@
 **Photo Suite diventa Pixakeet**, con nome, icona e colori nuovi. Impostazioni e chiave API si ritrovano da sole; la cartella `%APPDATA%\PhotoSuite` resta intatta e la versione vecchia continua a funzionare.
 
 ### Novità
+- Interfaccia in **inglese**, che è la lingua predefinita anche per chi arriva da Photo Suite. L'italiano si sceglie in *Settings* → *Language*. I segnaposto dei nomi funzionano in entrambe le lingue.
 - Gli strumenti si chiamano Prepara, Componi, Rinomina, Privacy e Riconosci, con una riga di spiegazione. I preset sono diventati ricette: Apri ovunque, Per un sito, Da allegare, Da pubblicare, Annuncio.
 - Ricette personali: si salvano con un nome tutte le opzioni di Prepara.
 - Foto in PDF, una per pagina, in A4 o grandi quanto la foto.
@@ -13,6 +14,8 @@
 - I nomi proposti dall'AI si controllano e correggono accanto alla foto prima di rinominare. Prima la rinomina partiva subito.
 - I dati letti dall'AI restano salvati sul PC, cifrati: la stessa foto non si paga due volte. Si cancellano da Impostazioni.
 - Pulsante Ferma per le operazioni su più file.
+- Scorciatoie: `Ctrl+1…6` cambia pagina, `Ctrl+Invio` preme il pulsante principale, `Alt+↑ ↓` sposta nella lista.
+- L'app avvisa quando non riesce a stare sotto il peso massimo richiesto.
 
 ### Cambia rispetto a prima
 - **Incompatibile:** gli originali vanno nel Cestino invece di essere eliminati. Dove il Cestino non c'è (rete, schede, chiavette) restano al loro posto, con un avviso.
@@ -22,6 +25,16 @@
 ### Correzioni
 - I collage ignoravano il profilo colore: le foto Display P3 degli iPhone risultavano spente.
 - Con PNG il campo «Peso massimo» era attivo ma senza effetto. Ora è spento.
+- Pulire un AVIF animato e ruotato chiudeva l'app all'improvviso.
+- «Solo GPS» falliva sui TIFF compressi con dati di scatto e, nei JPG, poteva rendere illeggibili le note del produttore.
+- Convertendo un TIFF si perdeva tutto l'EXIF, anche con «Mantieni».
+- Le foto molto rumorose non si salvavano in JPG a qualità alta.
+- I PNG con un colore indicato come trasparente uscivano con quel colore sullo sfondo; i TIFF in virgola mobile uscivano neri.
+- Le immagini in scala di grigi a 16 bit non avevano né miniatura né anteprima.
+- Le foto animate (JPG con video) venivano eliminate con l'originale. Ora l'originale resta, con un avviso.
+- «Sovrascrivi» cambiava la data di creazione del file.
+- Un collage di migliaia di foto poteva superare il lato massimo di un JPG.
+- Con lo schermo ingrandito la finestra poteva uscire dallo schermo e le righe della lista si sovrapponevano.
 
 ### Prestazioni
 - Conversione e pulizia lavorano su un massimo di 4 foto insieme invece di 2; restano 2 con foto oltre 60 megapixel.

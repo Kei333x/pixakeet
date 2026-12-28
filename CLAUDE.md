@@ -1,6 +1,6 @@
 # Pixakeet
 
-App desktop per Windows (Python, customtkinter, Pillow). Interfaccia, messaggi e documenti sono in italiano.
+App desktop per Windows (Python, customtkinter, Pillow). Interfaccia in inglese (predefinito) e italiano; commenti, CHANGELOG e questo file in italiano; `README.md` in inglese e `README.it.md` in italiano, da aggiornare insieme.
 
 ## Comandi
 - Prove: `.venv\Scripts\python -m pytest` (quelle di `test_ui.py` aprono la finestra vera, nascosta)
@@ -16,8 +16,10 @@ App desktop per Windows (Python, customtkinter, Pillow). Interfaccia, messaggi e
 - Solo `ui.py` e `ui_recognize.py` conoscono l'interfaccia; gli altri moduli (tranne `theme.py`) non importano né loro né tkinter.
 - Un originale non si elimina mai con `os.remove`: passa da `trash.send`, che rifiuta dove Windows cancellerebbe per sempre. Nei test è finto (`conftest.py`), tranne con il marcatore `real_trash`.
 - I file dell'utente prendono il nome proposto dall'AI solo dopo la conferma in `ReviewWindow` (i collage PSA sono file nuovi e non ci passano).
-- Le etichette italiane (formati, modalità, proporzioni) sono anche i valori salvati in `settings.json` e nelle ricette: cambiarle fa perdere le scelte dell'utente.
+- Ogni testo visibile passa da `i18n.tr`: il testo italiano è la chiave e quello inglese sta in `i18n.EN` (`test_i18n.py` segnala i mancanti). Le etichette italiane (formati, modalità, proporzioni) sono anche i valori salvati in `settings.json` e nelle ricette, in qualsiasi lingua: cambiarle fa perdere le scelte dell'utente.
+- Cambiare lingua ricostruisce la finestra: lo stato da conservare nasce in `_init_options` / `_init_recognize`, non nelle pagine.
+- Per mostrare e nascondere un controllo usa `theme.place` / `theme.show`, mai `grid_remove`: customtkinter lo rimette in griglia quando cambia la scala.
 - `settings.OLD_PATH` è la cartella di Photo Suite: si legge soltanto.
 - Immagini in `assets/`: si modificano le sorgenti in `assets/brand/` e si rilancia `render.py`. La mascotte nasce dallo scheletro comune agli altri progetti: si adatta, non si ridisegna.
 - Nei test le impostazioni vanno deviate su una cartella temporanea (vedi `window` in `test_ui.py`).
-- Versione in `pixakeet/__init__.py`; ogni modifica visibile va in `CHANGELOG.md` e, se cambia l'uso, in `README.md`.
+- Versione in `pixakeet/__init__.py`; ogni modifica visibile va in `CHANGELOG.md` e, se cambia l'uso, nei due README.

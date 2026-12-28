@@ -1,205 +1,213 @@
-<img src="assets/icon.png" width="96" alt="Parrocchetto col ciuffo su fondo corallo">
+<img src="assets/icon.png" width="96" alt="Crested parakeet on a coral background">
 
 # Pixakeet
 
-Prepara, unisce, rinomina e ripulisce le foto, a gruppi, su Windows: conversione da HEIC e altri formati, misure e peso, collage e PDF, nomi in serie, pulizia dei metadati e riconoscimento con l'AI. Tutto avviene sul PC; solo *Riconosci*, se lo usi, invia le foto a un servizio AI.
+**English** · [Italiano](README.it.md)
 
-Fino alla 1.1 si chiamava **Photo Suite**: impostazioni e chiave vengono riprese da sole.
+Prepares, combines, renames and cleans photos in bulk on Windows: conversion from HEIC and other formats, dimensions and file size, collages and PDFs, batch names, metadata removal and AI recognition. Everything happens on your PC; only *Recognize*, if you use it, sends photos to an AI service.
 
-**Avvio:** doppio clic su `Pixakeet.exe`. Non serve Python installato.
+The interface is in English; Italian can be selected in *Settings*.
 
----
+Up to version 1.1 it was called **Photo Suite**: settings and key are picked up automatically.
 
-## Come si usa
-
-1. **Aggiungi i file**: trascinali (o trascina intere cartelle) nella finestra, usa *+ Aggiungi file* / *+ Cartella*, oppure trascinali direttamente sull'icona dell'exe. Spunta *Sottocartelle* per includere anche il contenuto delle sottocartelle.
-2. **Scegli lo strumento** dal menu a sinistra.
-3. **Imposta le opzioni** nel pannello a destra e premi il pulsante in basso.
-
-Le azioni si applicano **ai file selezionati**; se non ne selezioni nessuno, **a tutti** i file della lista (la riga sotto la lista indica sempre a cosa si applicheranno).
-A fine operazione la barra di stato mostra il risultato e il pulsante **Apri cartella** apre la cartella di destinazione. Durante un'operazione su più file il pulsante **Ferma** la interrompe: i file già fatti restano, quelli in corso vengono completati.
-Il ciuffo del parrocchetto segue lo stato scritto nella barra: morbido quando è pronto, a metà mentre lavora, dritto quando aspetta una tua risposta, piatto se qualcosa non va.
-
-### Scorciatoie
-
-| Tasto | Azione |
-|---|---|
-| `Ctrl+O` | Aggiungi file |
-| `Ctrl+A` | Seleziona tutti i file |
-| `Canc` | Rimuovi i file selezionati dalla lista (non dal disco) |
-| Doppio clic | Apri il file con il visualizzatore di Windows |
-| ▲ ▼ | Sposta i file selezionati (l'ordine conta per i collage) |
+**Start:** double-click `Pixakeet.exe`. Python does not need to be installed.
 
 ---
 
-## Strumenti
+## How to use it
 
-### Prepara
-- **Formati letti:** HEIC/HEIF, JPG, PNG, WEBP, AVIF, TIFF, BMP, GIF, JFIF.
-- **Formati in uscita:** JPG, PNG, WEBP, AVIF oppure *Originale* (stesso formato, utile per ridimensionare o comprimere soltanto).
-- **Qualità** da 40 a 100 (formati con perdita).
-- **Proporzione:** 1:1, 4:5, 3:4, 2:3, 9:16, A4, 5:4, 4:3, 3:2 e 16:9. *Ritaglia* taglia al centro, *Aggiungi bordi* tiene la foto intera e aggiunge bordi bianchi (trasparenti se la foto ha trasparenze).
-- **Ridimensiona** per lato lungo, larghezza, altezza o percentuale. Le misure in pixel sono un massimo e non ingrandiscono mai; per ingrandire usa una percentuale sopra 100.
-- **Peso massimo per file** in KB: la qualità viene ridotta automaticamente fino a rientrare nel limite e, se non basta, viene ridotta anche la risoluzione. Vale per JPG, WEBP e AVIF: con PNG il campo è spento, e con *Originale* il limite è ignorato negli altri formati.
-- **Metadati:** mantieni l'EXIF, rimuovi solo il GPS oppure rimuovi tutto. Commenti e XMP non passano mai al file convertito.
-- **Filigrana** di testo, con posizione e opacità regolabili.
-- **Destinazione:** accanto agli originali, nella sottocartella `convertite`, oppure in una cartella a scelta; suffisso opzionale (es. `_web`). I file esistenti non vengono mai sovrascritti, nemmeno l'originale quando il formato non cambia (si aggiunge `_1`, `_2`, …).
-- **Sposta gli originali nel Cestino** dopo la conversione (chiede conferma). Se formato, cartella e nome non cambiano, il file convertito prende il nome dell'originale. Se il Cestino non può accogliere il file (unità di rete, schede e chiavette, Cestino disattivato, file troppo grande), l'originale resta dov'è e l'app lo segnala.
-- **GIF, WEBP, PNG, AVIF e TIFF con più fotogrammi o pagine:** la conversione usa solo il primo. Per non perdere gli altri, l'app rifiuta questi file con *Originale* e quando gli originali vanno nel Cestino. I HEIC e i JPG che contengono altre immagini vengono convertiti, ma l'originale resta e l'app lo segnala.
-- **Ricette:** un clic imposta formato, proporzione, misure, peso e metadati; filigrana e destinazione restano com'erano.
+1. **Add files**: drop them (or whole folders) into the window, use *+ Add files* / *+ Folder*, or drop them straight onto the exe icon. Tick *Subfolders* to include what is inside subfolders too.
+2. **Pick a tool** from the menu on the left.
+3. **Set the options** in the panel on the right and press the button at the bottom.
 
-| Ricetta | Impostazioni |
+Actions apply **to the selected files**; if none is selected, **to all** files in the list (the line below the list always says which).
+When an operation ends, the status bar shows the result and **Open folder** opens the destination. While several files are being processed, **Stop** interrupts the work: finished files are kept, those in progress are completed.
+The bird's crest follows the status bar: relaxed when ready, half raised while working, upright when it needs an answer from you, flat when something is wrong.
+
+### Shortcuts
+
+| Key | Action |
 |---|---|
-| Apri ovunque | JPG qualità 95, dimensioni e metadati invariati (utile per i HEIC) |
-| Per un sito | WEBP 80, lato lungo massimo 1920 px, nessun metadato |
-| Da allegare | JPG 75, lato lungo massimo 1280 px, max 500 KB, senza GPS |
-| Da pubblicare | JPG 90, larghezza massima 1080 px, nessun metadato |
-| Annuncio | JPG 85, lato lungo massimo 1600 px, nessun metadato |
+| `Ctrl+O` | Add files |
+| `Ctrl+A` | Select all files |
+| `Del` | Remove the selected files from the list (not from the disk) |
+| `Ctrl+1` … `Ctrl+6` | Switch page |
+| `Ctrl+Enter` | Main button of the page; in *Check the names*, confirm |
+| `Alt+↑` `Alt+↓` or ▲ ▼ | Move the selected files (order matters for collages and PDFs) |
+| Double-click | Open the file in the Windows viewer |
 
-- **Ricette tue:** *+ Salva queste opzioni* salva con un nome tutte le opzioni della pagina, filigrana e destinazione comprese. L'invio degli originali nel Cestino non si salva: si sceglie ogni volta. La ✕ accanto al nome elimina la ricetta.
+---
 
-L'orientamento della foto (rotazione EXIF degli smartphone) viene sempre applicato correttamente.
+## Tools
 
-### Componi
-- **Unico collage:** tutti i file in un'unica immagine; ti chiede dove salvarla (JPG o PNG).
-- **A coppie:** un collage ogni 2 file, nell'ordine della lista (es. fronte + retro), salvato come `NomePrimoFile_collage.jpg` accanto al primo file. Con un numero dispari di file l'ultimo resta fuori e l'app lo segnala.
-- **PDF:** una foto per pagina, nell'ordine della lista, in un file che scegli tu. Pagine A4 (verticali o orizzontali come la foto) oppure grandi quanto la foto, margine da 0 a 40 mm e tre livelli di peso. I metadati delle foto non entrano nel PDF.
-- **Disposizione dei collage:** griglia (colonne automatiche o da 1 a 6), orizzontale o verticale.
-- **Adattamento:** *Adatta* mostra l'intera immagine, *Riempi* ritaglia per riempire la cella.
-- **Spaziatura, margine** e **colore di sfondo** regolabili.
-- **Anteprima** prima di salvare.
-- Con moltissime foto le celle vengono rimpicciolite: un collage non supera 150 megapixel né 65.000 px per lato.
+### Prepare
+- **Input formats:** HEIC/HEIF, JPG, PNG, WEBP, AVIF, TIFF, BMP, GIF, JFIF.
+- **Output formats:** JPG, PNG, WEBP, AVIF or *Original* (same format, useful to resize or compress only).
+- **Quality** from 40 to 100 (lossy formats).
+- **Aspect ratio:** 1:1, 4:5, 3:4, 2:3, 9:16, A4, 5:4, 4:3, 3:2 and 16:9. *Crop* cuts from the center, *Add borders* keeps the whole photo and adds white borders (transparent if the photo has transparency).
+- **Resize** by long side, width, height or percentage. Pixel values are a maximum and never enlarge; to enlarge, use a percentage above 100.
+- **Maximum file size** in KB: quality is lowered until the file fits and, if that is not enough, resolution is lowered too. If the limit still cannot be met, the file is saved as small as possible and the app tells you. It applies to JPG, WEBP and AVIF: with PNG the field is off, and with *Original* the limit is ignored for the other formats.
+- **Metadata:** keep EXIF, remove GPS only, or remove everything. Comments, XMP and photo editor data never reach the converted file.
+- Text **watermark** with adjustable position and opacity.
+- **Destination:** next to the originals, in the `converted` subfolder, or in a folder you choose; optional suffix (e.g. `_web`). Existing files are never overwritten, not even the original when the format stays the same (`_1`, `_2`, … is added).
+- **Move originals to the Recycle Bin** after converting (asks for confirmation). If format, folder and name stay the same, the converted file takes the original's name. If the Recycle Bin cannot take the file (network drives, memory cards and USB sticks, Recycle Bin turned off, file too large), the original stays where it is and the app tells you.
+- **GIF, WEBP, PNG, AVIF and TIFF with several frames or pages:** conversion uses the first one only. So as not to lose the others, the app refuses these files with *Original* and when originals go to the Recycle Bin. HEICs and JPGs that contain other images or a video (motion photos) are converted, but the original stays and the app tells you.
+- **Recipes:** one click sets format, aspect ratio, dimensions, file size and metadata; watermark and destination stay as they were.
 
-### Rinomina
-Schema del nome con segnaposto (i pulsanti sotto il campo inseriscono i più usati):
-
-| Segnaposto | Significato |
+| Recipe | Settings |
 |---|---|
-| `{nome}` | nome originale |
-| `{n}` / `{n:03}` | numero progressivo (`{n:03}` → 001, 002, …) |
-| `{data}` / `{ora}` | data e ora di scatto EXIF (se manca, la data di modifica del file) |
-| `{cartella}` | nome della cartella |
-| `{ext}` | estensione originale, senza punto |
-| `{larghezza}` / `{altezza}` | dimensioni in pixel |
+| Open anywhere | JPG quality 95, dimensions and metadata unchanged (useful for HEIC) |
+| For a website | WEBP 80, long side up to 1920 px, no metadata |
+| To attach | JPG 75, long side up to 1280 px, max 500 KB, no GPS |
+| To post | JPG 90, width up to 1080 px, no metadata |
+| Listing | JPG 85, long side up to 1600 px, no metadata |
 
-Sono disponibili anche numero iniziale, trova/sostituisci e maiuscole/minuscole. L'anteprima si aggiorna mentre scrivi (mostra i primi 40 file).
-Se un file non si può rinominare, per esempio perché aperto in un altro programma, l'intero lotto torna ai nomi originali.
-**↶ Annulla** ripristina l'ultima rinomina (anche quelle fatte da *Riconosci*), finché l'app resta aperta.
+- **Your own recipes:** *+ Save these options* saves every option on the page under a name, watermark and destination included. Sending originals to the Recycle Bin is not saved: you choose it each time. The ✕ next to the name deletes the recipe.
+
+Photo orientation (the EXIF rotation written by phones) is always applied correctly.
+
+### Combine
+- **One collage:** all files in a single image; you choose where to save it (JPG or PNG).
+- **In pairs:** one collage for every 2 files, in list order (e.g. front + back), saved as `FirstFileName_collage.jpg` next to the first file. With an odd number of files the last one is left out and the app tells you.
+- **PDF:** one photo per page, in list order, in a file you choose. A4 pages (portrait or landscape to match the photo) or the same size as the photo, margin from 0 to 40 mm and three file sizes. Photo metadata does not go into the PDF.
+- **Collage layout:** grid (automatic or 1 to 6 columns), horizontal or vertical.
+- **Photo fit:** *Fit* shows the whole image, *Fill* crops it to fill the cell.
+- Adjustable **gap, margin** and **background color**.
+- **Preview** before saving.
+- With a very large number of photos the cells shrink: a collage never exceeds 150 megapixels or 65,000 px per side.
+
+### Rename
+Name pattern with placeholders (the buttons below the field insert the most common ones):
+
+| Placeholder | Meaning |
+|---|---|
+| `{name}` | original name |
+| `{n}` / `{n:03}` | sequence number (`{n:03}` → 001, 002, …) |
+| `{date}` / `{time}` | EXIF capture date and time (if missing, the file's modification date) |
+| `{folder}` | folder name |
+| `{ext}` | original extension, without the dot |
+| `{width}` / `{height}` | dimensions in pixels |
+
+The Italian placeholders (`{nome}`, `{data}`, …) work too, whatever the language. You can also set a start number, find and replace, and letter case. The preview updates as you type (first 40 files).
+If a file cannot be renamed, for example because it is open in another program, the whole batch goes back to its original names.
+**↶ Undo** reverts the last rename (including those made by *Recognize*) as long as the app stays open.
 
 ### Privacy
-- Mostra i dati del file selezionato: fotocamera, obiettivo, data di scatto, esposizione e **posizione GPS** (segnalata con ⚠, anche quando si trova fuori dall'EXIF).
-- **Rimuovi tutti** i metadati oppure **solo il GPS**.
-- Salva una **copia `_clean`** oppure **sovrascrive** l'originale (chiede conferma).
-- L'orientamento, il profilo colore e la data del file restano sempre, così la foto si vede e si ordina come prima.
-- *Solo GPS* toglie le coordinate ovunque, insieme a tutto il blocco XMP. I nomi di luoghi scritti a mano nei campi IPTC (didascalia, città) restano: per toglierli usa *Rimuovi tutti*.
+- Shows the data of the selected file: camera, lens, date taken, exposure and **GPS location** (marked with ⚠, even when it is stored outside EXIF).
+- **Remove all** metadata or **GPS only**.
+- Saves a **`_clean` copy** or **overwrites** the original (asks for confirmation).
+- Orientation, color profile and file dates are always kept, so the photo looks and sorts as before.
+- *GPS only* removes coordinates everywhere, along with the whole XMP block. Place names typed into IPTC fields (caption, city) stay: use *Remove all* to delete them.
 
-| Formato | Come avviene la pulizia |
+| Format | How it is cleaned |
 |---|---|
-| JPG, PNG, WEBP, GIF | **Senza ricompressione**: i pixel restano identici, animazioni comprese |
-| TIFF, BMP | Riscritto senza perdita, tutte le pagine |
-| HEIC, AVIF | Ricodificato a qualità 95 |
+| JPG, PNG, WEBP, GIF | **No recompression**: pixels stay identical, animations included |
+| TIFF, BMP | Rewritten without loss, all pages. With *GPS only*, a TIFF with shooting data is saved uncompressed and can get larger |
+| HEIC, AVIF | Re-encoded at quality 95 |
 
-I TIFF, HEIC e AVIF con più di 8 bit per canale scenderebbero a 8: per questi *Sovrascrivi* si rifiuta e resta disponibile solo la copia.
+TIFF, HEIC and AVIF files with more than 8 bits per channel would drop to 8: for these *Overwrite* is refused and only the copy is available.
 
-Nei JPG vengono tolti anche i contenuti accodati alla foto, perché possono contenere la posizione: il video delle *foto animate* e le immagini secondarie (mappa HDR, profondità). Succede anche con *Solo GPS*.
+Content appended to JPG photos is removed too, because it can contain the location: the video of *motion photos* and secondary images (HDR gain map, depth). This also happens with *GPS only*.
 
-### Riconosci
-L'AI guarda le foto, ne legge i dati e propone un nome. Richiede una chiave OpenRouter (vedi *Impostazioni*): le foto vengono inviate a OpenRouter ridotte a 1600 px e senza metadati.
+### Recognize
+The AI looks at the photos, reads their data and suggests a name. It needs an OpenRouter key (see *Settings*): photos are sent to OpenRouter reduced to 1600 px and without metadata.
 
-| Scheda | Dati letti | Nome proposto |
+| Card | Data read | Suggested name |
 |---|---|---|
-| Carta gradata PSA | nome, numero, seriale, voto, fronte o retro | `Nome_Numero_XXX_front` / `_back` (XXX = ultime 3 cifre del seriale) |
-| Oggetto in vendita | oggetto, marca, colore, misura | `{titolo}_{marca}_{colore}_{misura}` |
-| Scontrino o documento | data, emittente, tipo, totale | `{data}_{emittente}_{totale}` |
-| Scheda tua | fino a 8 dati scelti da te | tutti i dati in fila |
+| PSA graded card | name, number, serial, grade, front or back | `Name_Number_XXX_front` / `_back` (XXX = last 3 digits of the serial) |
+| Item for sale | item, brand, color, size | `{title}_{brand}_{color}_{size}` |
+| Receipt or document | date, issuer, type, total | `{date}_{issuer}_{total}` |
+| Your own card | up to 8 pieces of data you choose | all the data in a row |
 
-Lo schema del nome si può cambiare, tranne che per le carte PSA. Un dato che manca sparisce dal nome insieme al suo separatore; `{originale}` è il nome di adesso.
+The name pattern can be changed, except for PSA cards. Missing data disappears from the name along with its separator; `{original}` is the current name. A photo with no data at all keeps its name.
 
-1. **Leggi:** analizza 4 foto in parallelo. Se il servizio è occupato riprova da sola, per un massimo di 3 tentativi.
-2. **Rinomina…:** apre *Controlla i nomi*, con la foto accanto ai dati letti. Puoi correggere ogni dato, escludere un file o annullare: **nessun file cambia nome finché non confermi**. ⚠ segnala i dati che l'AI non ha letto.
-3. **Collage** (solo carte PSA): fronte | retro affiancati, salvati come `Nome_Numero_Seriale.jpg` nella cartella del fronte. Usa i dati letti, correzioni comprese: se vuoi controllarli prima, passa da *Rinomina…*.
+1. **Read:** analyzes 4 photos in parallel. If the service is busy it retries by itself, up to 3 attempts.
+2. **Rename…:** opens *Check the names*, with the photo next to the data. You can correct any value, leave a file out or cancel: **no file is renamed until you confirm**. ⚠ marks data the AI could not read.
+3. **Collage** (PSA cards only): front | back side by side, saved as `Name_Number_Serial.jpg` in the front's folder. It uses the data read, including your corrections: to check it first, go through *Rename…*.
 
-I passi 2 e 3 leggono da soli le foto non ancora lette. I dati letti e le tue correzioni restano salvati sul PC: la stessa foto non viene inviata e pagata due volte, nemmeno se cambia nome o cartella. Per rileggerla premi *Leggi* quando tutte le foto scelte sono già state lette.
+Steps 2 and 3 read any photo not read yet. The data and your corrections stay on your PC: the same photo is not sent and paid for twice, even if its name or folder changes. To read it again, press *Read* when all the chosen photos have already been read.
 
-Nelle carte PSA fronte e retro vengono abbinati **tramite il seriale**, in qualsiasi ordine, e una correzione vale per entrambi. Se nel lotto c'è solo il retro e l'AI non ne ricava il nome, questo viene preso da un file `…_XXX_front` già presente nella stessa cartella, purché una sola carta abbia quelle 3 cifre.
+For PSA cards, front and back are paired **by serial number**, in any order. A correction applies to both sides while *Correct the other side too* is ticked. If the batch contains only the back and the AI cannot tell its name, the name comes from a `…_XXX_front` file already in the same folder, as long as only one card has those 3 digits.
 
-### Impostazioni
-- **Chiave API OpenRouter** e **modello** (predefinito `google/gemini-2.5-flash`), con il pulsante *Verifica chiave*.
-- **Dimentica le analisi salvate:** elimina dal PC tutti i dati letti dall'AI.
-- Tema **scuro/chiaro** (selettore in basso a sinistra).
+### Settings
+- **Language:** English or Italian. The change is immediate and keeps files and options.
+- **OpenRouter API key** and **model** (default `google/gemini-2.5-flash`), with a *Check key* button.
+- **Forget saved readings:** deletes all data read by the AI from your PC.
+- **Dark/light** theme (switch at the bottom left).
 
-Le impostazioni (chiave, ultime opzioni usate, ricette, tema) sono salvate in `%APPDATA%\Pixakeet\settings.json`, **non** dentro l'exe. La chiave è **cifrata** con la protezione dati di Windows (DPAPI): si legge solo dal tuo account su questo PC. Una chiave salvata in chiaro dalla 1.0 viene cifrata al primo salvataggio. In alternativa la chiave può essere fornita con la variabile d'ambiente `OPENROUTER_API_KEY`.
+Settings (language, key, last options used, recipes, theme) are stored in `%APPDATA%\Pixakeet\settings.json`, **not** inside the exe. The key is **encrypted** with Windows data protection (DPAPI): it can only be read by your account on this PC. You can also provide it through the `OPENROUTER_API_KEY` environment variable.
 
-I dati letti dall'AI stanno in `%APPDATA%\Pixakeet\recognized.json`, cifrati come la chiave: possono contenere importi e nomi presi da scontrini e documenti.
+Data read by the AI is in `%APPDATA%\Pixakeet\recognized.json`, encrypted like the key: it can contain amounts and names taken from receipts and documents.
 
-Se arrivi da Photo Suite, le impostazioni si leggono da `%APPDATA%\PhotoSuite` finché non ne salvi di nuove. Quella cartella non viene modificata: puoi eliminarla quando non usi più la versione vecchia.
+If you come from Photo Suite, settings are read from `%APPDATA%\PhotoSuite` until you save new ones. That folder is not modified. **Version 1.0 stored the key there in plain text:** once you no longer use the old version, delete the folder.
 
 ---
 
-## Per lo sviluppo
+## Development
 
-### Struttura
+### Structure
 
 ```
-├── Pixakeet.py          punto di avvio
-├── build.bat            prova il codice e crea l'exe
-├── Pixakeet.spec        configurazione di PyInstaller
-├── requirements.txt     dipendenze dell'app
-├── requirements-dev.txt dipendenze per test, lint e build
-├── pyproject.toml       configurazione di pytest e ruff
-├── CHANGELOG.md         cronologia delle versioni
-├── .github\workflows\   test automatici su GitHub
-├── assets\              icona, parrocchetto e scritta usati dall'app
-│   └── brand\           sorgenti dei disegni e render.py, che li rigenera con Chrome
+├── Pixakeet.py          entry point
+├── build.bat            tests the code and creates the exe
+├── Pixakeet.spec        PyInstaller configuration
+├── requirements.txt     app dependencies
+├── requirements-dev.txt dependencies for tests, lint and build
+├── pyproject.toml       pytest and ruff configuration
+├── CHANGELOG.md         version history (in Italian)
+├── .github\workflows\   automated tests on GitHub
+├── assets\              icon, bird and wordmark used by the app
+│   └── brand\           sources of the drawings and render.py, which regenerates them with Chrome
 ├── pixakeet\
-│   ├── core.py          conversione, ritaglio, collage, PDF, rinomina, scrittura sicura dei file
-│   ├── metadata.py      pulizia dei metadati formato per formato
-│   ├── trash.py         spostamento nel Cestino, con rifiuto se non è recuperabile
-│   ├── recipes.py       ricette pronte e controllo di quelle salvate
-│   ├── ai.py            invio delle foto a OpenRouter, regole delle carte PSA
-│   ├── recognize.py     schede di Riconosci, nomi proposti, analisi salvate
-│   ├── settings.py      lettura e scrittura di settings.json
-│   ├── dpapi.py         cifratura della chiave API
-│   ├── theme.py         colori, carattere e immagini
-│   ├── ui.py            interfaccia (customtkinter + tkinterdnd2)
-│   └── ui_recognize.py  pagina Riconosci e finestra Controlla i nomi
-└── tests\               prove automatiche (anche sulla finestra vera, nascosta)
+│   ├── core.py          conversion, crop, collage, PDF, rename, safe file writing
+│   ├── metadata.py      metadata removal, format by format
+│   ├── trash.py         move to the Recycle Bin, refused when not recoverable
+│   ├── recipes.py       built-in recipes and validation of saved ones
+│   ├── ai.py            sending photos to OpenRouter, PSA card rules
+│   ├── recognize.py     Recognize cards, suggested names, saved readings
+│   ├── i18n.py          interface languages and English texts
+│   ├── settings.py      reading and writing settings.json
+│   ├── dpapi.py         encryption of the API key
+│   ├── theme.py         colors, font and images
+│   ├── ui.py            interface (customtkinter + tkinterdnd2)
+│   └── ui_recognize.py  Recognize page and Check the names window
+└── tests\               automated tests (including on the real window, hidden)
 ```
 
-I moduli diversi da `ui*.py` e `theme.py` non dipendono dall'interfaccia e si possono usare anche da script.
+Modules other than `ui*.py` and `theme.py` do not depend on the interface and can be used from scripts. Code comments are in Italian.
 
-### Eseguire dal sorgente
+### Run from source
 ```
 python -m venv .venv
 .venv\Scripts\pip install -r requirements-dev.txt
-.venv\Scripts\python Pixakeet.py [file o cartelle da caricare]
+.venv\Scripts\python Pixakeet.py [files or folders to load]
 ```
-Testato con Python 3.14, Pillow 13, pillow-heif 1.9 e customtkinter 6. Pillow deve essere almeno 13.0: le versioni precedenti hanno vulnerabilità note nella lettura delle immagini.
+Tested with Python 3.14, Pillow 13, pillow-heif 1.9 and customtkinter 6. Pillow must be at least 13.0: earlier versions have known vulnerabilities in image reading.
 
-### Prove e controllo del codice
+### Tests and lint
 ```
 .venv\Scripts\python -m pytest
 .venv\Scripts\python -m ruff check .
 ```
 
-### Creare l'exe
+### Build the exe
 ```
 build.bat
 ```
-Prepara `.venv`, esegue le prove e, se passano, produce `dist\Pixakeet.exe` (file unico, circa 30 MB). La versione si cambia in `pixakeet\__init__.py`.
+Prepares `.venv`, runs the tests and, if they pass, produces `dist\Pixakeet.exe` (single file, about 30 MB). The version is set in `pixakeet\__init__.py`.
 
 ---
 
-## Problemi comuni
+## Troubleshooting
 
-| Problema | Soluzione |
+| Problem | Solution |
 |---|---|
-| *Inserisci la chiave API OpenRouter* o errore 401 in Riconosci | Inserisci o rigenera la chiave in Impostazioni e premi *Verifica chiave* |
-| Un file compare come «illeggibile» | Il file è danneggiato o non è un'immagine supportata (conta il contenuto, non l'estensione) |
-| *Originale conservato* | La conversione è riuscita, ma l'originale contiene altre immagini, è aperto in un altro programma o la sua unità non ha il Cestino |
-| *Ha più fotogrammi o pagine* | È un'immagine animata o multipagina: scegli un altro formato di uscita e lascia spento *Sposta gli originali nel Cestino* |
-| La chiave API risulta vuota dopo aver cambiato PC o account | La chiave è cifrata per l'utente Windows che l'ha salvata: inseriscila di nuovo |
-| Il primo avvio dell'exe è lento | È normale: l'exe a file unico si estrae in una cartella temporanea |
-| Windows SmartScreen blocca l'exe | *Ulteriori informazioni* → *Esegui comunque* (l'exe non è firmato digitalmente) |
+| *Enter your OpenRouter API key* or error 401 in Recognize | Enter or regenerate the key in Settings and press *Check key* |
+| A file shows as “unreadable” | The file is damaged or is not a supported image (the content counts, not the extension) |
+| *Original kept* | The conversion worked, but the original contains other images or a video, is open in another program, or its drive has no Recycle Bin |
+| *Has several frames or pages* | It is an animated or multi-page image: choose another output format and leave *Move originals to the Recycle Bin* off |
+| The API key is empty after changing PC or account | The key is encrypted for the Windows user who saved it: enter it again |
+| The first start of the exe is slow | This is normal: a single-file exe extracts itself to a temporary folder |
+| Windows SmartScreen blocks the exe | *More info* → *Run anyway* (the exe is not digitally signed) |
 
-La cronologia delle versioni è in [CHANGELOG.md](CHANGELOG.md). Il carattere della scritta è un sottoinsieme rinominato di Merriweather Sans, con licenza [OFL](assets/brand/OFL-MerriweatherSans.txt).
+The version history is in [CHANGELOG.md](CHANGELOG.md) (in Italian). The wordmark font is a renamed subset of Merriweather Sans, under the [OFL](assets/brand/OFL-MerriweatherSans.txt) license.
