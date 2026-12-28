@@ -34,12 +34,12 @@ A fine operazione la barra di stato mostra il risultato e il pulsante **Apri car
 - **Formati in uscita:** JPG, PNG, WEBP, AVIF oppure *Originale* (stesso formato, utile per ridimensionare o comprimere soltanto).
 - **Qualità** da 40 a 100 (formati con perdita).
 - **Ridimensiona** per lato lungo (non ingrandisce mai), larghezza, altezza o percentuale.
-- **Peso massimo per file** in KB: la qualità viene ridotta automaticamente fino a rientrare nel limite e, se non basta, viene ridotta anche la risoluzione.
+- **Peso massimo per file** in KB: la qualità viene ridotta automaticamente fino a rientrare nel limite e, se non basta, viene ridotta anche la risoluzione. Vale per JPG, WEBP e AVIF: negli altri formati il limite è ignorato.
 - **Metadati:** mantieni l'EXIF, rimuovi solo il GPS oppure rimuovi tutto. Commenti e XMP non passano mai al file convertito.
 - **Filigrana** di testo, con posizione e opacità regolabili.
 - **Destinazione:** accanto agli originali, nella sottocartella `convertite`, oppure in una cartella a scelta; suffisso opzionale (es. `_web`). I file esistenti non vengono mai sovrascritti, nemmeno l'originale quando il formato non cambia (si aggiunge `_1`, `_2`, …).
-- **Elimina originali** dopo la conversione (chiede conferma). Se il formato non cambia, il file convertito prende il posto dell'originale.
-- **GIF, WEBP e TIFF con più fotogrammi o pagine:** la conversione usa solo il primo. Per non perdere gli altri, l'app rifiuta questi file con *Originale* e con *Elimina originali*. I HEIC e i JPG che contengono altre immagini vengono convertiti, ma l'originale resta e l'app lo segnala.
+- **Elimina originali** dopo la conversione (chiede conferma). Se formato, cartella e nome non cambiano, il file convertito prende il posto dell'originale.
+- **GIF, WEBP, PNG, AVIF e TIFF con più fotogrammi o pagine:** la conversione usa solo il primo. Per non perdere gli altri, l'app rifiuta questi file con *Originale* e con *Elimina originali*. I HEIC e i JPG che contengono altre immagini vengono convertiti, ma l'originale resta e l'app lo segnala.
 - **Preset rapidi:**
 
 | Preset | Impostazioni |
@@ -62,7 +62,7 @@ L'orientamento della foto (rotazione EXIF degli smartphone) viene sempre applica
 - Con moltissime foto le celle vengono rimpicciolite: un collage non supera 150 megapixel né 65.000 px per lato.
 
 ### ✎ Rinomina in blocco
-Schema del nome con segnaposto (cliccali per inserirli):
+Schema del nome con segnaposto (i pulsanti sotto il campo inseriscono i più usati):
 
 | Segnaposto | Significato |
 |---|---|
@@ -87,7 +87,7 @@ Se un file non si può rinominare, per esempio perché aperto in un altro progra
 | Formato | Come avviene la pulizia |
 |---|---|
 | JPG, PNG, WEBP, GIF | **Senza ricompressione**: i pixel restano identici, animazioni comprese |
-| TIFF | Riscritto con compressione senza perdita, tutte le pagine |
+| TIFF, BMP | Riscritto senza perdita, tutte le pagine |
 | HEIC, AVIF | Ricodificato a qualità 95 |
 
 I TIFF, HEIC e AVIF con più di 8 bit per canale scenderebbero a 8: per questi *Sovrascrivi* si rifiuta e resta disponibile solo la copia.
@@ -97,11 +97,11 @@ Nei JPG vengono tolti anche i contenuti accodati alla foto, perché possono cont
 ### ★ Carte PSA · AI
 Per le foto di carte gradate PSA (richiede una chiave OpenRouter, vedi *Impostazioni*).
 
-1. **Analizza:** l'AI riconosce fronte/retro, nome, numero della carta, seriale (cert) e voto. Analizza 4 foto in parallelo e non ripete l'analisi su file già analizzati. Se il servizio è occupato riprova da sola fino a 3 volte.
+1. **Analizza:** l'AI riconosce fronte/retro, nome, numero della carta, seriale (cert) e voto. Analizza 4 foto in parallelo e non ripete l'analisi su file già analizzati. Se il servizio è occupato riprova da sola, per un massimo di 3 tentativi.
 2. **Rinomina:** `Nome_Numero_XXX_front.jpg` / `Nome_Numero_XXX_back.jpg` (XXX = ultime 3 cifre del seriale).
 3. **Collage:** fronte | retro affiancati, salvati come `Nome_Numero_Seriale.jpg` nella cartella del fronte.
 
-Fronte e retro vengono abbinati **tramite il seriale**, in qualsiasi ordine. Se nel lotto c'è solo il retro, il nome viene preso da un file `…_XXX_front` già presente nella stessa cartella, purché ce ne sia uno solo con quelle 3 cifre.
+Fronte e retro vengono abbinati **tramite il seriale**, in qualsiasi ordine. Se nel lotto c'è solo il retro e l'AI non ne ricava il nome, questo viene preso da un file `…_XXX_front` già presente nella stessa cartella, purché una sola carta abbia quelle 3 cifre.
 Le foto vengono inviate a OpenRouter ridotte a 1600 px e senza metadati.
 I passi 2 e 3 eseguono automaticamente l'analisi, se non è già stata fatta.
 
@@ -166,7 +166,7 @@ Prepara `.venv`, esegue le prove e, se passano, produce `dist\PhotoSuite.exe` (f
 
 | Problema | Soluzione |
 |---|---|
-| *Chiave API mancante* o errore 401 nelle Carte PSA | Inserisci o rigenera la chiave in Impostazioni e premi *Verifica chiave* |
+| *Inserisci la chiave API OpenRouter* o errore 401 nelle Carte PSA | Inserisci o rigenera la chiave in Impostazioni e premi *Verifica chiave* |
 | Un file compare come «illeggibile» | Il file è danneggiato o non è un'immagine supportata (conta il contenuto, non l'estensione) |
 | *Originale conservato* o *non si può eliminare* | La conversione è riuscita, ma l'originale contiene altre immagini oppure è aperto in un altro programma |
 | *Ha più fotogrammi o pagine* | È un'immagine animata o multipagina: scegli un altro formato di uscita e lascia spenta *Elimina originali* |

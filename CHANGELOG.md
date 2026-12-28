@@ -8,6 +8,8 @@
 - La pulizia dei metadati riduceva GIF, WEBP, PNG e TIFF animati o multipagina al primo fotogramma.
 - Una rinomina interrotta lasciava file con estensione `.__ren__`. Ora il lotto torna ai nomi originali.
 - «Elimina originali» cancellava HEIC e JPG con più immagini salvandone una sola. Ora l'originale resta, con un avviso.
+- **Incompatibile:** le immagini animate o multipagina non si convertono più con «Originale» o «Elimina originali», perché ne restava solo il primo fotogramma.
+- «Sovrascrivi» nei metadati ora chiede conferma, e la chiusura della finestra anche, se c'è un'operazione in corso.
 - «Sovrascrivi» riduceva in silenzio a 8 bit i file con profondità maggiore. Ora si rifiuta.
 - Un errore di scrittura durante la sovrascrittura poteva rovinare la foto: ora la sostituzione è atomica.
 
@@ -15,7 +17,8 @@
 - «Rimuovi tutti» e «Solo GPS» lasciavano la posizione in XMP (anche dentro l'EXIF), immagini secondarie e video delle foto animate.
 - La pulizia di un `.heif` creava un `.heic` pulito e lasciava intatto l'originale.
 - «Rimuovi tutti» in conversione conservava i commenti JPEG e i metadati HEIC.
-- La chiave API è cifrata con DPAPI e non può comparire nei messaggi di errore.
+- La chiave API è cifrata con DPAPI e non può comparire nei messaggi di errore. **Incompatibile:** dopo il primo salvataggio la 1.0 non la legge più.
+- I commenti contenuti nei JPG venivano inviati a OpenRouter insieme alla foto.
 - Si aprono solo i formati supportati: un file PostScript rinominato `.jpg` non raggiunge più Ghostscript.
 - Pillow 13.0 e requests 2.33 come versioni minime, per le vulnerabilità corrette.
 
@@ -29,6 +32,9 @@
 - Testi tagliati in Converti, Rinomina e Impostazioni; suggerimenti dei campi mai visibili.
 - «A coppie» con due soli file chiedeva dove salvare; con un numero dispari ignorava l'ultimo in silenzio.
 - Le foto doppie della stessa faccia di una carta PSA venivano ignorate.
+- Un retro PSA poteva prendere il nome di un'altra carta con le stesse 3 cifre finali. Ora, nel dubbio, non sceglie.
+- Con il servizio AI occupato l'analisi falliva subito. Ora fa fino a 3 tentativi.
+- Nella rinomina `{larghezza}` e `{altezza}` risultavano scambiate per le foto scattate in verticale.
 - Numeri non validi in «Dimensioni» e «Peso massimo» erano sostituiti in silenzio: ora vengono segnalati.
 - Un `settings.json` danneggiato poteva impedire l'avvio.
 - Errore con percorsi relativi passati da riga di comando.
