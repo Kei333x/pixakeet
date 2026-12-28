@@ -8,7 +8,7 @@ $context = Join-Path ([IO.Path]::GetTempPath()) "libheif-build-$([guid]::NewGuid
 $sources = Join-Path $context 'sources'
 New-Item -ItemType Directory -Force $sources, $target | Out-Null
 try {
-    foreach ($line in Get-Content (Join-Path $PSScriptRoot 'sources.txt')) {
+    foreach ($line in Get-Content (Join-Path $PSScriptRoot 'sources.txt') | Where-Object { $_.Trim() }) {
         $sha256, $url = $line -split ' ', 2
         $file = Join-Path $sources ([IO.Path]::GetFileName($url))
         Invoke-WebRequest -Uri $url -OutFile $file -TimeoutSec 300

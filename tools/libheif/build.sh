@@ -3,7 +3,7 @@
 # x265, used by the pillow-heif wheels, is GPL and must stay out of the exe.
 # Both libraries and the GCC runtime are linked statically into libheif.dll.
 set -euo pipefail
-export SOURCE_DATE_EPOCH=1735689600 # fixed: the same sources give the same file
+export SOURCE_DATE_EPOCH=1735689600 # fixed: the same sources and compiler give the same file
 host=x86_64-w64-mingw32
 mkdir -p /work /out/licenses
 for archive in /sources/*.tar.gz; do tar xf "$archive" -C /work; done

@@ -688,4 +688,6 @@ def test_licenses_open_a_file_that_exists(app, monkeypatch):
     opened = []
     monkeypatch.setattr(os, "startfile", opened.append)
     app._open_licenses()
-    assert len(opened) == 1 and "libde265" in open(opened[0], encoding="utf-8").read()
+    assert len(opened) == 1
+    with open(opened[0], encoding="utf-8") as f:
+        assert "libde265" in f.read()

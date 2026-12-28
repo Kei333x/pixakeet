@@ -1,8 +1,29 @@
+import ctypes
+import importlib.util
 import os
+import pathlib
+import shutil
 
 import pytest
 
 from pixakeet import i18n, trash
+
+ROOT = pathlib.Path(__file__).resolve().parent.parent
+EXE_HEIF = ROOT / "vendor/libheif/libheif.dll"
+
+
+def use_heif_of_the_exe():
+    """Windows riusa una DLL già caricata con lo stesso nome: così le prove usano la libheif dell'exe, non quella di pip."""
+    site = pathlib.Path(importlib.util.find_spec("pillow_heif").origin).parent.parent
+    copy = EXE_HEIF.parent / "prove" / next(site.glob("libheif-*.dll")).name
+    if not copy.exists() or copy.read_bytes() != EXE_HEIF.read_bytes():
+        copy.parent.mkdir(exist_ok=True)
+        shutil.copy(EXE_HEIF, copy)
+    ctypes.WinDLL(str(copy))
+
+
+if EXE_HEIF.exists():
+    use_heif_of_the_exe()
 
 
 @pytest.fixture(autouse=True)
