@@ -141,7 +141,33 @@ def test_settings_of_photo_suite_are_taken_over_and_left_alone(store, tmp_path):
 def test_damaged_new_settings_do_not_bring_back_the_old_ones(store, tmp_path):
     (tmp_path / "PhotoSuite.json").write_text('{"appearance": "light"}', encoding="utf-8")
     store.write_text("{rotto", encoding="utf-8")
-    assert settings.load() == settings.DEFAULTS
+    loaded = settings.load()
+    assert loaded == settings.DEFAULTS | {"unreadable": True}
+    settings.save(loaded | {"appearance": "light"})
+    assert (tmp_path / (store.name + ".bak")).read_text(encoding="utf-8") == "{rotto"
+    assert settings.load() == settings.DEFAULTS | {"appearance": "light"}
+    settings.save(settings.load())
+    assert (tmp_path / (store.name + ".bak")).read_text(encoding="utf-8") == "{rotto"
+
+
+def test_busy_settings_are_kept(store, monkeypatch):
+    settings.save(settings.DEFAULTS | {"model": "mio/modello"})
+    before = store.read_bytes()
+    monkeypatch.setattr(settings.core, "read_text", lambda path: (_ for _ in ()).throw(PermissionError("occupato")))
+    settings.save(settings.load())
+    monkeypatch.undo()
+    assert store.with_name(store.name + ".bak").read_bytes() == before
+
+
+@pytest.mark.skipif(not settings.dpapi.AVAILABLE, reason="DPAPI solo su Windows")
+def test_key_of_another_account_survives_until_replaced(store):
+    store.write_text('{"api_key_protected": "AAAA"}', encoding="utf-8")
+    loaded = settings.load()
+    assert loaded["api_key"] == ""
+    settings.save(loaded | {"appearance": "light"})
+    assert json.loads(store.read_text(encoding="utf-8"))["api_key_protected"] == "AAAA"
+    settings.save(settings.load() | {"api_key": "sk-nuova"})
+    assert settings.load()["api_key"] == "sk-nuova"
 
 
 def test_environment_key_is_not_written(store, monkeypatch):
@@ -154,7 +180,8 @@ def test_environment_key_is_not_written(store, monkeypatch):
                                      '{"api_key": null, "api_key_protected": "!!"}', '{"appearance": "blu"}'])
 def test_damaged_settings_fall_back_to_defaults(store, content):
     store.write_text(content, encoding="utf-8")
-    assert settings.load() == settings.DEFAULTS
+    loaded = settings.load()
+    assert {k: loaded[k] for k in settings.DEFAULTS} == settings.DEFAULTS
 
 
 def test_merge_checks_types_and_choices():

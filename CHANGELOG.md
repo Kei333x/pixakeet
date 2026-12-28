@@ -34,6 +34,10 @@
 - Le foto animate (JPG con video) venivano eliminate con l'originale. Ora l'originale resta, con un avviso.
 - «Sovrascrivi» cambiava la data di creazione del file.
 - Un collage di migliaia di foto poteva superare il lato massimo di un JPG.
+- L'EXIF delle foto ridotte o ritagliate dichiarava ancora le misure originali.
+- Un file che aveva già il nome giusto poteva essere rinominato in `_1`, secondo l'ordine della lista.
+- Le immagini oltre 300 megapixel vengono rifiutate subito: potevano esaurire la memoria.
+- Un `settings.json` illeggibile veniva sovrascritto, perdendo chiave e ricette. Ora resta accanto a quello nuovo come `settings.json.bak`.
 - Con lo schermo ingrandito la finestra poteva uscire dallo schermo e le righe della lista si sovrapponevano.
 
 ### Prestazioni

@@ -325,7 +325,7 @@ def test_strip_jpeg_removes_gps_from_xmp_and_trailer(tmp_path, mode):
     make(second, exif=make_exif())
     with open(src, "ab") as f:
         f.write(second.read_bytes() + b"....ftypmp42....\xa9xyz+45.0+009.0/")
-    assert core.metadata.has_embedded_gps(src)
+    assert core._has_embedded_gps(src)
     core.strip_metadata(src, mode)
     data = open(src, "rb").read()
     assert b"GPSLatitude" not in data and b"\xa9xyz" not in data and b"MarcaProva" not in data

@@ -1,6 +1,7 @@
 """Formati insoliti: profondità, trasparenze, TIFF, animazioni ed EXIF riscritti."""
 import io
 import os
+import re
 import struct
 import sys
 
@@ -200,3 +201,47 @@ def test_trash_respects_the_system_policy(tmp_path, monkeypatch):
     monkeypatch.setattr(trash, "_bin_settings", lambda root: (None, None))
     monkeypatch.setattr(trash.shutil, "disk_usage", lambda root: type("U", (), {"total": 10}))
     assert "troppo grande" in trash.why_unavailable(str(path))
+
+
+def test_pdf_page_does_not_depend_on_the_weight(tmp_path):
+    path = str(tmp_path / "a.jpg")
+    Image.new("RGB", (3000, 2000)).save(path)
+    boxes = {re.search(rb"MediaBox\[0 0 ([\d. ]+)\]", core.build_pdf([path], page="Come la foto", margin_mm=0, weight=w)).group(1)
+             for w in core.PDF_WEIGHTS}
+    assert boxes == {b"1440.00 960.00"}
+
+
+def test_shrunk_photo_does_not_declare_the_old_size(tmp_path):
+    e = exif()
+    e.get_ifd(EXIF).update({40962: 4000, 40963: 3000})
+    Image.new("RGB", (400, 300)).save(tmp_path / "a.jpg", exif=e)
+    out = core.convert_image(str(tmp_path / "a.jpg"), ConvertOptions(crop="1:1", resize_mode="Lato lungo", resize_value=100)).path
+    shooting = Image.open(out).getexif().get_ifd(EXIF)
+    assert 36867 in shooting and 40962 not in shooting and 40963 not in shooting
+
+
+def test_too_many_pixels_are_refused_before_decoding(tmp_path, monkeypatch):
+    path = str(tmp_path / "a.png")
+    Image.new("L", (300, 200)).save(path)
+    monkeypatch.setattr(Image, "MAX_IMAGE_PIXELS", 50_000)
+    for action in (core.open_image, core.image_info, lambda p: core.convert_image(p, ConvertOptions()), core.strip_metadata):
+        with pytest.raises(ValueError, match="troppo grande"):
+            action(path)
+    os.remove(path)  # nessuno lo tiene aperto
+
+
+@pytest.mark.parametrize("order", [("a", "b"), ("b", "a")])
+def test_file_with_the_right_name_keeps_it(tmp_path, order):
+    paths = [str(tmp_path / f"{name}.jpg") for name in order]
+    for path in paths:
+        open(path, "wb").close()
+    plan = {os.path.basename(old): os.path.basename(new) for old, new in core.plan_rename(paths, "", find="b", replace="a")}
+    assert plan == {"a.jpg": "a.jpg", "b.jpg": "a_1.jpg"}
+
+
+def test_video_location_is_found_but_random_bytes_are_not(tmp_path):
+    path = tmp_path / "a.bin"
+    path.write_bytes(b"\0" * 90 + b"\xa9xyz\x00\x12\x15\xc7+45.0700+007.6900/" + b"\0" * 50)
+    assert all(core._has_embedded_gps(str(path), block) for block in (80, 92, 1000))
+    path.write_bytes(b"\0" * 90 + b"\xa9xyz" + b"\x81\x90\x22\x07\x99" * 10)
+    assert not core._has_embedded_gps(str(path))

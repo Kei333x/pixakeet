@@ -7,6 +7,7 @@ import re
 import sys
 import tempfile
 import threading
+import time
 from ctypes import wintypes
 from dataclasses import dataclass
 from datetime import datetime
@@ -25,6 +26,7 @@ MAX_OUTPUT_PIXELS = 300_000_000
 MAX_COLLAGE_PIXELS = 150_000_000
 MAX_JPEG_SIDE = 65_000
 MAX_JPEG_EXIF = 65_533
+MAX_PDF_SIDE = 14_400  # punti: oltre, Acrobat non apre la pagina
 
 INPUT_EXT = {".jpg", ".jpeg", ".png", ".webp", ".bmp", ".tif", ".tiff", ".gif",
              ".heic", ".heif", ".avif", ".jfif"}
@@ -86,7 +88,13 @@ FILE_LOCK = threading.RLock()
 
 
 def open_raw(path):
-    return Image.open(path, formats=DECODERS)
+    """Oltre MAX_IMAGE_PIXELS Pillow si limita ad avvisare: qui ci si ferma prima di decodificare."""
+    img = Image.open(path, formats=DECODERS)
+    if img.width * img.height > Image.MAX_IMAGE_PIXELS:
+        size = img.size
+        img.close()
+        raise ValueError(tr("immagine troppo grande: {w} × {h} px", w=size[0], h=size[1]))
+    return img
 
 
 def open_image(path, max_size=None):
@@ -157,6 +165,26 @@ def write_new(path, data, durable=False):
         return candidate
 
 
+def read_text(path, attempts=4):
+    """Un antivirus o un backup possono tenere occupato il file per un istante."""
+    for left in range(attempts - 1, -1, -1):
+        try:
+            with open(path, encoding="utf-8") as f:
+                return f.read()
+        except FileNotFoundError:
+            raise
+        except OSError:
+            if not left:
+                raise
+            time.sleep(0.1)
+
+
+def set_aside(path):
+    """Conserva come .bak un file dell'app che non si riesce a leggere, prima di scriverne uno nuovo."""
+    if os.path.exists(path):
+        os.replace(path, path + ".bak")
+
+
 def replace_file(path, data):
     """Sostituisce il contenuto in modo atomico: se qualcosa va storto resta il file precedente."""
     fd, tmp = tempfile.mkstemp(dir=os.path.dirname(os.path.abspath(path)), prefix=".pixakeet_", suffix=".tmp")
@@ -178,6 +206,7 @@ def replace_file(path, data):
 def read_metadata(path):
     """Restituisce una lista di (etichetta, valore) leggibili."""
     rows = []
+    hidden_gps = _has_embedded_gps(path)
     with FILE_LOCK, open_raw(path) as img:
         rows.append((tr("Nome"), os.path.basename(path)))
         rows.append((tr("Formato"), img.format or "?"))
@@ -185,7 +214,6 @@ def read_metadata(path):
         rows.append((tr("Peso"), human_size(os.path.getsize(path))))
         rows.append((tr("Modalità colore"), img.mode))
         exif = img.getexif()
-        hidden_gps = metadata.has_embedded_gps(path)
         if not exif:
             rows.append(("EXIF", tr("nessun metadato")))
             if hidden_gps:
@@ -215,6 +243,17 @@ def read_metadata(path):
         else:
             rows.append(("GPS", tr("assente")))
     return rows
+
+
+def _has_embedded_gps(path, block=4 * 1024 * 1024):
+    """Legge a blocchi e libera FILE_LOCK tra l'uno e l'altro: un file enorme non ferma rinomine e miniature."""
+    overlap = 64
+    for start in range(0, os.path.getsize(path), block):
+        with FILE_LOCK, open(path, "rb") as f:
+            f.seek(start)
+            if metadata.has_embedded_gps(f.read(block + overlap)):
+                return True
+    return False
 
 
 def _format_exif(name, value):
@@ -265,7 +304,7 @@ def strip_metadata(path, mode="all", out_path=None):
     times = os.stat(path)
     with open(path, "rb") as f:
         data = f.read()
-    with Image.open(io.BytesIO(data), formats=DECODERS) as img:
+    with open_raw(io.BytesIO(data)) as img:
         fmt = img.format
         clean = metadata.strip_container(data, fmt, img.getexif(), mode)
         if clean is None:
@@ -513,6 +552,8 @@ def _copy_exif(source, gps):
         if tag not in (ORIENTATION, *linked, *metadata.EDITOR_TAGS):
             copy[tag] = value
     shooting = dict(source.get_ifd(ExifTags.IFD.Exif))
+    for tag in (ExifTags.Base.ExifImageWidth, ExifTags.Base.ExifImageHeight):  # misure di prima di ruotare e ridurre
+        shooting.pop(tag, None)
     if ExifTags.IFD.Interop in shooting:
         shooting[ExifTags.IFD.Interop] = source.get_ifd(ExifTags.IFD.Interop)
     position = source.get_ifd(GPS_IFD) if gps else {}
@@ -707,7 +748,9 @@ def build_pdf(paths, page="A4", margin_mm=10, weight="Medio", on_page=lambda num
             margin = margin_mm * point
         else:
             margin = margin_mm * point
-            pw, ph = w * 72 / 150 + margin * 2, h * 72 / 150 + margin * 2
+            full_w, full_h = oriented_size(path)  # la pagina non dipende da quanto si comprime la foto
+            unit = min(72 / 150, (MAX_PDF_SIDE - margin * 2) / max(full_w, full_h))
+            pw, ph = full_w * unit + margin * 2, full_h * unit + margin * 2
         scale = min((pw - margin * 2) / w, (ph - margin * 2) / h)
         dw, dh = w * scale, h * scale
         first = 3 + i * 3
@@ -747,6 +790,16 @@ def free_target(path, taken, moving):
             return candidate
 
 
+def assign_targets(wanted, others=()):
+    """wanted: [(file, nome desiderato)]. Restituisce [(file, nome libero)]. Chi ha già il nome giusto lo tiene,
+    qualunque sia l'ordine; others: altri file dello stesso lotto, che libereranno il loro posto."""
+    key = os.path.normcase
+    settled = {key(p) for p, target in wanted if key(p) == key(target)}
+    moving = ({key(p) for p, _ in wanted} | {key(p) for p in others}) - settled
+    taken = set(settled)
+    return [(p, target if key(p) in settled else free_target(target, taken, moving)) for p, target in wanted]
+
+
 def _format_number(num, fmt):
     if fmt and not re.fullmatch(r"0?\d{1,2}d?", fmt):
         raise ValueError(tr("formato numero «{fmt}» non valido (esempio: {{n:03}})", fmt=fmt))
@@ -779,17 +832,16 @@ def plan_rename(paths, pattern, start=1, case="Invariato", find="", replace="", 
     quando paths ne è solo una parte (anteprima).
     Segnaposto: {nome} {n} {n:03} {data} {ora} {cartella} {ext} {larghezza} {altezza},
     anche in inglese: {name} {date} {time} {folder} {width} {height}"""
-    moving = {os.path.normcase(p) for p in batch or paths}
     change_case = {"minuscolo": str.lower, "MAIUSCOLO": str.upper, "Iniziali Maiuscole": str.title}.get(case, str)
-    plan, taken = [], set()
+    wanted = []
     for number, p in enumerate(paths, start):
         stem, ext = os.path.splitext(os.path.basename(p))
         if find:
             stem = stem.replace(find, replace)
         new_stem = _expand_pattern(pattern, p, stem, number) if pattern else stem
         target = os.path.join(os.path.dirname(p), sanitize(change_case(new_stem)) + ext.lower())
-        plan.append((p, free_target(target, taken, moving)))
-    return plan
+        wanted.append((p, target))
+    return assign_targets(wanted, batch or ())
 
 
 def _temporary(path):

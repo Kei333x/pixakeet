@@ -47,6 +47,7 @@ from .ui_recognize import APP_NAME, RecognizePage
 MOODS = ("idle", "work", "ask", "error")
 WORKERS = min(4, max(2, (os.cpu_count() or 2) // 2))  # oltre 4 si guadagna poco e la memoria cresce
 HUGE_PIXELS = 60_000_000
+PREVIEW_SIZE = (240, 200)
 COLLAGE_WORKERS = 2  # un collage può occupare centinaia di MB
 PAGES = [("convert", "Prepara", "formato, misure, peso"), ("collage", "Componi", "collage, coppie, PDF"),
          ("rename", "Rinomina", "nomi e numeri in serie"), ("meta", "Privacy", "via posizione e dati"),
@@ -55,8 +56,6 @@ PAGES = [("convert", "Prepara", "formato, misure, peso"), ("collage", "Componi",
 
 class Stopped(Exception):
     """L'utente ha premuto Ferma durante un lavoro a più passi."""
-
-PREVIEW_SIZE = (240, 200)
 
 
 class App(RecognizePage, ctk.CTk, TkinterDnD.DnDWrapper):
@@ -692,8 +691,8 @@ class App(RecognizePage, ctk.CTk, TkinterDnD.DnDWrapper):
 
     def _workers(self, paths):
         """Le foto enormi si lavorano due alla volta: ognuna può occupare più di un GB."""
-        largest = max(w * h for w, h in (self.info.get(p, {}).get("size", (0, 0)) for p in paths))
-        return min(WORKERS, 2) if largest > HUGE_PIXELS else WORKERS
+        sizes = [self.info.get(p, {}).get("size") for p in paths]  # None: non ancora letta, potrebbe essere enorme
+        return WORKERS if all(size and size[0] * size[1] <= HUGE_PIXELS for size in sizes) else min(WORKERS, 2)
 
     def _positive_int(self, var, label):
         try:

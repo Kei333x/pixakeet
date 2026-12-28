@@ -153,12 +153,9 @@ def plan(kind, results, pattern="", skip=()):
         return ai.plan_card_rename(cards)
     stems = {p: _expand(pattern or kind.pattern, info, os.path.splitext(os.path.basename(p))[0])
              for p, info in results.items() if p not in skip}
-    moving = {os.path.normcase(p) for p, stem in stems.items() if stem}
-    out, taken = [], {os.path.normcase(p) for p, stem in stems.items() if not stem}
-    for p, stem in stems.items():
-        target = os.path.join(os.path.dirname(p), core.sanitize(stem) + os.path.splitext(p)[1].lower())
-        out.append((p, core.free_target(target, taken, moving) if stem else p))
-    return out
+    return core.assign_targets([
+        (p, os.path.join(os.path.dirname(p), core.sanitize(stem) + os.path.splitext(p)[1].lower()) if stem else p)
+        for p, stem in stems.items()])
 
 
 def missing(kind, info, pattern=""):
@@ -183,16 +180,22 @@ class Memory:
         self.path = path
         self.lock = threading.Lock()
         self.fresh = {}  # ciò che è cambiato dall'ultimo salvataggio
-        self.items = self._read()
+        try:
+            self.items = self._read()
+        except (OSError, ValueError):
+            self.items = {}
 
     def _read(self):
+        """OSError: file occupato. ValueError: file rovinato, o cifrato per un altro account."""
         try:
-            with open(self.path, encoding="utf-8") as f:
-                saved = json.load(f)
-            if isinstance(saved, dict) and "protected" in saved:
+            saved = json.loads(core.read_text(self.path))
+        except FileNotFoundError:
+            return {}
+        if isinstance(saved, dict) and "protected" in saved:
+            try:
                 saved = json.loads(dpapi.unprotect(saved["protected"]))
-        except (OSError, ValueError, TypeError):
-            saved = {}
+            except (OSError, TypeError) as e:
+                raise ValueError(str(e)) from e
         return {k: v for k, v in saved.items() if self._valid(v)} if isinstance(saved, dict) else {}
 
     @staticmethod
@@ -235,8 +238,12 @@ class Memory:
         with self.lock:
             if not self.fresh:
                 return
+            try:
+                stored = self._read()
+            except ValueError:
+                core.set_aside(self.path)
+                stored = {}
             fresh, self.fresh = self.fresh, {}
-            stored = self._read()
             self._merge(stored, fresh)
             text = json.dumps(stored, ensure_ascii=False)
         try:
@@ -252,8 +259,9 @@ class Memory:
     def clear(self):
         """Dimentica tutto, anche dal disco. Restituisce quante foto erano ricordate."""
         with self.lock:
-            if os.path.exists(self.path):
-                os.remove(self.path)
+            for path in (self.path, self.path + ".bak"):
+                if os.path.exists(path):
+                    os.remove(path)
             count = len(self.items)
             self.items, self.fresh = {}, {}
         return count

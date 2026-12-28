@@ -1,4 +1,5 @@
 """Pulizia dei metadati a livello di contenitore: i dati immagine non vengono ricompressi."""
+import re
 import struct
 import zlib
 
@@ -106,6 +107,8 @@ def has_attached_media(data):
     return tail[4:8] == b"ftyp" or b"ftypmp4" in tail or b"ftypisom" in tail or b"\xff\xd8\xff" in tail
 
 
+# coordinate nei video: ©xyz, 4 byte di lunghezza e lingua, poi «+45.12…». Il solo marchio capita anche per caso
+VIDEO_LOCATION = re.compile(rb"\xa9xyz.{4}[+-]\d", re.DOTALL)
 TIFF_SIZES = {1: 1, 2: 1, 3: 2, 4: 4, 5: 8, 6: 1, 7: 1, 8: 2, 9: 4, 10: 8, 11: 4, 12: 8}
 
 
@@ -336,9 +339,6 @@ def bits_per_channel(img, data):
     return img.info.get("bit_depth", 8) if img.format == "HEIF" else 8
 
 
-def has_embedded_gps(path):
+def has_embedded_gps(data):
     """Cerca la posizione anche fuori dall'EXIF (XMP, immagini secondarie, video allegati)."""
-    with open(path, "rb") as f:
-        data = f.read()
-    return any(mark in data for mark in (b"GPSLatitude", b"geo:lat", b"\xa9xyz"))
-
+    return b"GPSLatitude" in data or b"geo:lat" in data or bool(VIDEO_LOCATION.search(data))

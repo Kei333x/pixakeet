@@ -172,8 +172,7 @@ def group_cards(results):
 
 def plan_card_rename(cards):
     """Restituisce [(vecchio, nuovo)] con i nomi Nome_Numero_XXX_front / _back."""
-    moving = {os.path.normcase(c[side]) for c in cards for side in ("front", "back") if c[side]}
-    plan, taken = [], set()
+    wanted = []
     for card in cards:
         info = dict(card["info"])
         if card["back"] and not card["front"] and not info.get("name") and info.get("serial"):
@@ -183,9 +182,8 @@ def plan_card_rename(cards):
             src = card[side]
             if src:
                 ext = os.path.splitext(src)[1].lower()
-                target = os.path.join(os.path.dirname(src), f"{stem}_{side}{ext}")
-                plan.append((src, core.free_target(target, taken, moving)))
-    return plan
+                wanted.append((src, os.path.join(os.path.dirname(src), f"{stem}_{side}{ext}")))
+    return core.assign_targets(wanted)
 
 
 def find_front_in_folder(back_path, serial):

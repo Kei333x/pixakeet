@@ -39,24 +39,29 @@ def merge(saved, defaults, choices=None):
 
 
 def load():
+    """Un file illeggibile non impedisce l'avvio; "unreadable" ricorda a save di metterlo da parte."""
+    unreadable = False
     try:
-        with open(PATH if os.path.exists(PATH) else OLD_PATH, encoding="utf-8") as f:
-            saved = json.load(f)
+        saved = json.loads(core.read_text(PATH if os.path.exists(PATH) else OLD_PATH))
     except (OSError, ValueError):
-        saved = {}
+        saved, unreadable = {}, os.path.exists(PATH)
     data = merge(saved, DEFAULTS, {"appearance": ("dark", "light"), "language": tuple(i18n.LANGUAGES)})
     protected = saved.get("api_key_protected") if isinstance(saved, dict) else None
     if protected and dpapi.AVAILABLE:
         try:
             data["api_key"] = dpapi.unprotect(protected)
         except (OSError, ValueError, TypeError):
-            pass  # file copiato da un altro PC o account: la chiave va reinserita
+            data["api_key_protected"] = protected  # di un altro PC o account: resta finché non se ne inserisce una
     if not data["api_key"]:
         data["api_key"] = os.environ.get("OPENROUTER_API_KEY", "")
+    if unreadable:
+        data["unreadable"] = True
     return data
 
 
 def save(data):
+    if data.pop("unreadable", False):
+        core.set_aside(PATH)
     data = dict(data)
     key = data.get("api_key", "")
     if key == os.environ.get("OPENROUTER_API_KEY", ""):

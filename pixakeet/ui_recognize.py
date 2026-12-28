@@ -150,6 +150,7 @@ class RecognizePage:
                 return
             missing = targets
         key, model = self.cfg.get("api_key"), self.cfg.get("model")
+        no_key = []
         pattern = self.rc["pattern"].get().strip()  # adesso: durante la lettura si può cambiare scheda
 
         def read(path):
@@ -157,7 +158,8 @@ class RecognizePage:
             info = None if again else self.memory.get(digest, kind)
             if info is None:
                 if not key:
-                    raise ai.AIError(tr("serve la chiave API OpenRouter, in Impostazioni"))
+                    no_key.append(path)
+                    return None
                 info = ai.analyze(path, key, model, kind.question, kind.parse)
                 self.memory.put(digest, kind, info)
             return digest, info
@@ -168,6 +170,8 @@ class RecognizePage:
                 self.digests[path] = digest
                 self.results.setdefault(path, {})[kind.signature] = info
             errors = errors + self._save_memory()
+            if no_key:
+                errors.append(tr("{n} foto non lette: serve la chiave API OpenRouter, in Impostazioni", n=len(no_key)))
             self._render_recognized()
             ready = self._results_for(kind, [p for p in targets if p in listed])
             if step == "analyze" or not ready or self.skipped:

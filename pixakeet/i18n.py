@@ -197,7 +197,9 @@ EN = {
          "will be replaced.",
          "The {n} chosen photos have already been read.\nSend them to the AI again? The current data, including your corrections, "
          "will be replaced."),
-    "serve la chiave API OpenRouter, in Impostazioni": "an OpenRouter API key is needed, in Settings",
+    "{n} foto non lette: serve la chiave API OpenRouter, in Impostazioni": (
+        "{n} photo not read: an OpenRouter API key is needed, in Settings",
+        "{n} photos not read: an OpenRouter API key is needed, in Settings"),
     "✓ {n} foto lette": ("✓ {n} photo read", "✓ {n} photos read"),
     "Inserisci la chiave API OpenRouter in Impostazioni.": "Enter your OpenRouter API key in Settings.",
     "Lettura AI": "AI reading", "✕ Analisi non salvate: {e}": "✕ Readings not saved: {e}",
@@ -257,6 +259,7 @@ EN = {
     # motore
     "ha più di 8 bit per canale e perderebbe qualità: usa «Copia _clean»":
         "has more than 8 bits per channel and would lose quality: use “_clean copy”",
+    "immagine troppo grande: {w} × {h} px": "image too large: {w} × {h} px",
     "Dimensioni richieste troppo grandi: {w} × {h} px": "Requested dimensions are too large: {w} × {h} px",
     "ha più fotogrammi o pagine: ne resterebbe solo il primo": "has several frames or pages: only the first would be kept",
     "EXIF troppo grande per un JPG: scegli «Rimuovi tutti»": "EXIF too large for a JPG: choose “Remove all”",

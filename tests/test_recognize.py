@@ -191,3 +191,23 @@ def test_unusual_replies(tmp_path, monkeypatch, reply, expected):
             ai.analyze(str(path), "segreta", "m")
     else:
         assert ai.analyze(str(path), "segreta", "m")["side"] == "front"
+
+
+def test_unreadable_memory_is_set_aside_and_a_busy_one_is_not_touched(tmp_path, monkeypatch):
+    path = tmp_path / "r.json"
+    path.write_text("{rotto", encoding="utf-8")
+    memory = recognize.Memory(str(path))
+    memory.put("a", recognize.ITEM, {"titolo": "Lampada", "marca": None, "colore": None, "misura": None})
+    memory.save()
+    assert (tmp_path / "r.json.bak").read_text(encoding="utf-8") == "{rotto"
+    before = path.read_bytes()
+    memory.put("b", recognize.ITEM, {"titolo": "Sedia", "marca": None, "colore": None, "misura": None})
+    with monkeypatch.context() as m:
+        m.setattr(recognize.core, "read_text", lambda p: (_ for _ in ()).throw(PermissionError("occupato")))
+        with pytest.raises(PermissionError):
+            memory.save()
+    assert path.read_bytes() == before
+    memory.save()
+    assert recognize.Memory(str(path)).items.keys() == {"a", "b"}
+    memory.clear()
+    assert not list(tmp_path.iterdir())
