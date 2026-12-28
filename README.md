@@ -1,18 +1,56 @@
-<img src="assets/icon.png" width="96" alt="Crested parakeet on a coral background">
+<p align="center">
+  <img src="assets/icon.png" width="112" alt="Crested parakeet holding a photo">
+</p>
 
-# Pixakeet
+<h1 align="center">Pixakeet</h1>
 
-**English** · [Italiano](README.it.md)
+<p align="center">
+  <b>Prepare, combine, rename and clean photos in bulk on Windows.</b><br>
+  Everything happens on your PC: no account, no telemetry.
+</p>
 
-Prepares, combines, renames and cleans photos in bulk on Windows: conversion from HEIC and other formats, dimensions and file size, collages and PDFs, batch names, metadata removal and AI recognition. Everything happens on your PC; only *Recognize*, if you use it, sends photos to an AI service.
+<p align="center">
+  <a href="https://github.com/Kei333x/pixakeet/releases/latest"><img src="https://img.shields.io/github/v/release/Kei333x/pixakeet" alt="Latest release"></a>
+  <a href="https://github.com/Kei333x/pixakeet/actions/workflows/ci.yml"><img src="https://github.com/Kei333x/pixakeet/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
+  <img src="https://img.shields.io/badge/Windows-10%20%7C%2011-0078D4" alt="Windows 10 and 11">
+  <a href="LICENSE"><img src="https://img.shields.io/badge/code%20license-MIT-blue.svg" alt="Code license: MIT"></a>
+</p>
 
-The interface is in English; Italian can be selected in *Settings*.
+<p align="center"><b>English</b> · <a href="README.it.md">Italiano</a></p>
 
-Up to version 1.1 it was called **Photo Suite**: settings and key are picked up automatically.
+<p align="center">
+  <img src="docs/screenshots/prepare.png" width="840" alt="Prepare page: photo list, preview and conversion options">
+</p>
 
-**Start:** double-click `Pixakeet.exe`, or open Pixakeet from the Start menu if you used the installer. Python does not need to be installed.
+| | |
+|---|---|
+| **Prepare** | Convert HEIC, JPG, PNG, WEBP, AVIF, TIFF, BMP and GIF; crop, resize and stay under a maximum file size |
+| **Combine** | Collages, front and back pairs, PDFs with one photo per page |
+| **Rename** | Names, dates and numbers in bulk, with preview and undo |
+| **Privacy** | See and remove location and other hidden data |
+| **Recognize** | Optional AI reads receipts, items for sale and cards, and suggests file names you check first |
 
-The installer works for your user only, without administrator rights. Installing a newer version over the old one keeps your settings; so does uninstalling, which leaves them in `%APPDATA%\Pixakeet`.
+Only *Recognize* sends photos online, to OpenRouter and with your own key. Originals are never overwritten without asking, and go to the Recycle Bin instead of being deleted. The interface is in English; Italian can be selected in *Settings*.
+
+<p align="center">
+  <img src="docs/screenshots/privacy.png" width="415" alt="Privacy page showing the location stored in a photo">
+  <img src="docs/screenshots/check-names.png" width="415" alt="Check the names window with the names suggested for four receipts">
+</p>
+
+<p align="center"><sub>Demo pictures and data.</sub></p>
+
+## Download
+
+From the [latest release](https://github.com/Kei333x/pixakeet/releases/latest) take one of the two:
+
+- **Installer**, `Pixakeet-<version>-windows-x64-setup.exe`: adds Pixakeet to the Start menu, for your user only and without administrator rights. It starts faster and updates by installing over it.
+- **Portable**, `Pixakeet-<version>-windows-amd64.zip`: extract it and double-click `Pixakeet.exe`.
+
+They need 64-bit Windows 10 or 11, not Python. They are not digitally signed, so SmartScreen may show a warning: compare the file's hash with `SHA256SUMS.txt` (`Get-FileHash <file>`), then *More info* → *Run anyway*.
+
+Settings survive updates; uninstalling also leaves them, in `%APPDATA%\Pixakeet`. Up to version 1.1 the app was called **Photo Suite**: settings and key are picked up automatically.
+
+**Contents:** [How to use it](#how-to-use-it) · [Tools](#tools) · [Settings](#settings) · [Development](#development) · [Troubleshooting](#troubleshooting) · [License](#license)
 
 ---
 
@@ -161,6 +199,8 @@ If you come from Photo Suite, settings are read from `%APPDATA%\PhotoSuite` unti
 ├── THIRD-PARTY-NOTICES.txt  licenses of everything inside the exe and the installer
 ├── tools\               builds libheif without GPL parts and the installer, lists the licenses
 ├── BRAND.md             what the license does not cover: name and mascot
+├── SECURITY.md          how to report a vulnerability
+├── docs\screenshots\    pictures of this page
 ├── .github\workflows\   automated tests on GitHub
 ├── assets\              icon, bird and wordmark used by the app
 │   └── brand\           sources of the drawings and render.py, which regenerates them with Chrome

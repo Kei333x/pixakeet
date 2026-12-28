@@ -1,18 +1,56 @@
-<img src="assets/icon.png" width="96" alt="Parrocchetto col ciuffo su fondo corallo">
+<p align="center">
+  <img src="assets/icon.png" width="112" alt="Parrocchetto col ciuffo che tiene una foto">
+</p>
 
-# Pixakeet
+<h1 align="center">Pixakeet</h1>
 
-[English](README.md) · **Italiano**
+<p align="center">
+  <b>Prepara, componi, rinomina e pulisci tante foto insieme, su Windows.</b><br>
+  Tutto avviene sul tuo PC: niente account, niente telemetria.
+</p>
 
-Prepara, unisce, rinomina e ripulisce le foto, a gruppi, su Windows: conversione da HEIC e altri formati, misure e peso, collage e PDF, nomi in serie, pulizia dei metadati e riconoscimento con l'AI. Tutto avviene sul PC; solo *Riconosci*, se lo usi, invia le foto a un servizio AI.
+<p align="center">
+  <a href="https://github.com/Kei333x/pixakeet/releases/latest"><img src="https://img.shields.io/github/v/release/Kei333x/pixakeet" alt="Ultima versione"></a>
+  <a href="https://github.com/Kei333x/pixakeet/actions/workflows/ci.yml"><img src="https://github.com/Kei333x/pixakeet/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
+  <img src="https://img.shields.io/badge/Windows-10%20%7C%2011-0078D4" alt="Windows 10 e 11">
+  <a href="LICENSE"><img src="https://img.shields.io/badge/code%20license-MIT-blue.svg" alt="Licenza del codice: MIT"></a>
+</p>
 
-L'interfaccia parte in inglese: l'italiano si sceglie in *Settings* → *Language*.
+<p align="center"><a href="README.md">English</a> · <b>Italiano</b></p>
 
-Fino alla 1.1 si chiamava **Photo Suite**: impostazioni e chiave vengono riprese da sole.
+<p align="center">
+  <img src="docs/screenshots/prepare.png" width="840" alt="Pagina Prepara: elenco delle foto, anteprima e opzioni di conversione">
+</p>
 
-**Avvio:** doppio clic su `Pixakeet.exe`, oppure apri Pixakeet dal menu Start se hai usato l'installer. Non serve Python installato.
+| | |
+|---|---|
+| **Prepara** | Converte HEIC, JPG, PNG, WEBP, AVIF, TIFF, BMP e GIF; ritaglia, ridimensiona e resta sotto un peso massimo |
+| **Componi** | Collage, coppie fronte e retro, PDF con una foto per pagina |
+| **Rinomina** | Nomi, date e numeri in serie, con anteprima e annullamento |
+| **Privacy** | Mostra e toglie posizione e altri dati nascosti |
+| **Riconosci** | Un'AI facoltativa legge scontrini, oggetti in vendita e carte e propone i nomi, che controlli prima |
 
-L'installer vale solo per il tuo utente e non chiede permessi di amministratore. Se installi una versione nuova sopra la vecchia le impostazioni restano; restano anche se disinstalli, in `%APPDATA%\Pixakeet`.
+Solo *Riconosci* invia foto online, a OpenRouter e con la tua chiave. Gli originali non vengono mai sovrascritti senza chiedere e vanno nel Cestino invece di essere eliminati. L'interfaccia parte in inglese: l'italiano si sceglie in *Settings* → *Language*.
+
+<p align="center">
+  <img src="docs/screenshots/privacy.png" width="415" alt="Pagina Privacy con la posizione salvata in una foto">
+  <img src="docs/screenshots/check-names.png" width="415" alt="Finestra Controlla i nomi con i nomi proposti per quattro scontrini">
+</p>
+
+<p align="center"><sub>Immagini e dati dimostrativi, interfaccia in inglese.</sub></p>
+
+## Scaricare
+
+Dall'[ultima release](https://github.com/Kei333x/pixakeet/releases/latest) prendi uno dei due:
+
+- **Installer**, `Pixakeet-<versione>-windows-x64-setup.exe`: aggiunge Pixakeet al menu Start, solo per il tuo utente e senza permessi di amministratore. Si apre prima e si aggiorna installandolo di nuovo sopra.
+- **Portatile**, `Pixakeet-<versione>-windows-amd64.zip`: estrailo e fai doppio clic su `Pixakeet.exe`.
+
+Serve Windows 10 o 11 a 64 bit, non Python. Non sono firmati digitalmente, quindi SmartScreen può mostrare un avviso: confronta l'impronta del file con `SHA256SUMS.txt` (`Get-FileHash <file>`), poi *Ulteriori informazioni* → *Esegui comunque*.
+
+Le impostazioni restano dopo gli aggiornamenti e anche se disinstalli, in `%APPDATA%\Pixakeet`. Fino alla 1.1 l'app si chiamava **Photo Suite**: impostazioni e chiave vengono riprese da sole.
+
+**Indice:** [Come si usa](#come-si-usa) · [Strumenti](#strumenti) · [Impostazioni](#impostazioni) · [Per lo sviluppo](#per-lo-sviluppo) · [Problemi comuni](#problemi-comuni) · [Licenza](#licenza)
 
 ---
 
@@ -161,6 +199,8 @@ Se arrivi da Photo Suite, le impostazioni si leggono da `%APPDATA%\PhotoSuite` f
 ├── THIRD-PARTY-NOTICES.txt  licenze di tutto ciò che sta nell'exe e nell'installer (in inglese)
 ├── tools\               compila libheif senza parti GPL e l'installer, elenca le licenze
 ├── BRAND.md             ciò che la licenza non copre: nome e mascotte (in inglese)
+├── SECURITY.md          come segnalare una vulnerabilità (in inglese)
+├── docs\screenshots\    immagini di questa pagina
 ├── .github\workflows\   test automatici su GitHub
 ├── assets\              icona, parrocchetto e scritta usati dall'app
 │   └── brand\           sorgenti dei disegni e render.py, che li rigenera con Chrome

@@ -49,6 +49,8 @@ LangString UNTEXT ${LANG_ENGLISH} "Your photos are not touched. Settings, key an
 LangString UNTEXT ${LANG_ITALIAN} "Le tue foto non vengono toccate. Impostazioni, chiave e dati letti restano in %APPDATA%\Pixakeet: elimina quella cartella se non ti servono più."
 LangString RUNNING ${LANG_ENGLISH} "Pixakeet is running. Close it, then try again."
 LangString RUNNING ${LANG_ITALIAN} "Pixakeet è aperto. Chiudilo, poi riprova."
+LangString INCOMPLETE ${LANG_ENGLISH} "Some files are in use by another program. Restart Windows, then uninstall again."
+LangString INCOMPLETE ${LANG_ITALIAN} "Alcuni file sono usati da un altro programma. Riavvia Windows, poi disinstalla di nuovo."
 LangString UNSUPPORTED ${LANG_ENGLISH} "Pixakeet needs 64-bit Windows 10 or 11."
 LangString UNSUPPORTED ${LANG_ITALIAN} "Pixakeet richiede Windows 10 o 11 a 64 bit."
 LangString DESKTOPLINK ${LANG_ENGLISH} "Add a shortcut to the Desktop"
@@ -98,14 +100,27 @@ FunctionEnd
 
 Section
   Call WaitClosed
-  RMDir /r "$INSTDIR\_internal"
-  SetOutPath "$INSTDIR"
+  ; Prima si copia tutto a parte: se il disco è pieno la versione già installata resta intera
+  RMDir /r "$INSTDIR\_new"
+  SetOutPath "$INSTDIR\_new"
   ClearErrors
   File /r "${SOURCE}\*"
+  SetOutPath "$INSTDIR"
+  ${If} ${Errors}
+    RMDir /r "$INSTDIR\_new"
+    SetErrorLevel 4
+    Abort
+  ${EndIf}
+  RMDir /r "$INSTDIR\_internal"
+  Delete "$INSTDIR\Pixakeet.exe"
+  ClearErrors
+  Rename "$INSTDIR\_new\_internal" "$INSTDIR\_internal"
+  Rename "$INSTDIR\_new\Pixakeet.exe" "$INSTDIR\Pixakeet.exe"
   ${If} ${Errors}
     SetErrorLevel 4
     Abort
   ${EndIf}
+  RMDir "$INSTDIR\_new"
   WriteUninstaller "$INSTDIR\Uninstall.exe"
   CreateShortcut "$SMPROGRAMS\Pixakeet.lnk" "$INSTDIR\Pixakeet.exe"
 
@@ -125,8 +140,15 @@ SectionEnd
 Section Uninstall
   Call un.WaitClosed
   SetOutPath "$TEMP"
+  RMDir /r "$INSTDIR\_new"
   RMDir /r "$INSTDIR\_internal"
   Delete "$INSTDIR\Pixakeet.exe"
+  ${If} ${FileExists} "$INSTDIR\_internal\*.*"
+  ${OrIf} ${FileExists} "$INSTDIR\Pixakeet.exe"
+    MessageBox MB_ICONEXCLAMATION "$(INCOMPLETE)" /SD IDOK ; la voce in Windows resta, per poter riprovare
+    SetErrorLevel 5
+    Quit
+  ${EndIf}
   Delete "$INSTDIR\Uninstall.exe"
   RMDir "$INSTDIR"
   Delete "$SMPROGRAMS\Pixakeet.lnk"

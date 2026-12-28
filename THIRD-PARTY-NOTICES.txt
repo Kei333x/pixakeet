@@ -1,7 +1,7 @@
 Pixakeet - licenses
 
 Pixakeet's own code is released under the MIT license, below. Its name and mascot are not: see BRAND.md.
-Pixakeet.exe also contains the software listed here, each part under its own license.
+Pixakeet.exe and its installer also contain the software listed here, each part under its own license.
 
 libheif and libde265 are covered by the GNU LGPL version 3, included below together with the GNU GPL that it refers to.
 They are used unmodified, as a separate DLL. Their complete source code and the scripts that build the DLL are in
