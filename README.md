@@ -33,8 +33,8 @@
 Only *Recognize* sends photos online, to OpenRouter and with your own key. Originals are never overwritten without asking, and go to the Recycle Bin instead of being deleted. The interface is in English; Italian can be selected in *Settings*.
 
 <p align="center">
-  <img src="docs/screenshots/privacy.png" width="415" alt="Privacy page showing the location stored in a photo">
-  <img src="docs/screenshots/check-names.png" width="415" alt="Check the names window with the names suggested for four receipts">
+  <img src="docs/screenshots/privacy.png" width="400" alt="Privacy page showing the location stored in a photo">
+  <img src="docs/screenshots/check-names.png" width="400" alt="Check the names window with the names suggested for four receipts">
 </p>
 
 <p align="center"><sub>Demo pictures and data.</sub></p>

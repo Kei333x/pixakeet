@@ -33,8 +33,8 @@
 Solo *Riconosci* invia foto online, a OpenRouter e con la tua chiave. Gli originali non vengono mai sovrascritti senza chiedere e vanno nel Cestino invece di essere eliminati. L'interfaccia parte in inglese: l'italiano si sceglie in *Settings* → *Language*.
 
 <p align="center">
-  <img src="docs/screenshots/privacy.png" width="415" alt="Pagina Privacy con la posizione salvata in una foto">
-  <img src="docs/screenshots/check-names.png" width="415" alt="Finestra Controlla i nomi con i nomi proposti per quattro scontrini">
+  <img src="docs/screenshots/privacy.png" width="400" alt="Pagina Privacy con la posizione salvata in una foto">
+  <img src="docs/screenshots/check-names.png" width="400" alt="Finestra Controlla i nomi con i nomi proposti per quattro scontrini">
 </p>
 
 <p align="center"><sub>Immagini e dati dimostrativi, interfaccia in inglese.</sub></p>
