@@ -10,7 +10,9 @@ L'interfaccia parte in inglese: l'italiano si sceglie in *Settings* → *Languag
 
 Fino alla 1.1 si chiamava **Photo Suite**: impostazioni e chiave vengono riprese da sole.
 
-**Avvio:** doppio clic su `Pixakeet.exe`. Non serve Python installato.
+**Avvio:** doppio clic su `Pixakeet.exe`, oppure apri Pixakeet dal menu Start se hai usato l'installer. Non serve Python installato.
+
+L'installer vale solo per il tuo utente e non chiede permessi di amministratore. Se installi una versione nuova sopra la vecchia le impostazioni restano; restano anche se disinstalli, in `%APPDATA%\Pixakeet`.
 
 ---
 
@@ -149,15 +151,15 @@ Se arrivi da Photo Suite, le impostazioni si leggono da `%APPDATA%\PhotoSuite` f
 
 ```
 ├── Pixakeet.py          punto di avvio
-├── build.bat            prova il codice e crea l'exe
+├── build.bat            prova il codice e crea l'exe e l'installer
 ├── Pixakeet.spec        configurazione di PyInstaller
 ├── requirements.txt     dipendenze dell'app
 ├── requirements-dev.txt dipendenze per test, lint e build
 ├── pyproject.toml       configurazione di pytest e ruff
 ├── CHANGELOG.md         cronologia delle versioni
 ├── LICENSE              licenza MIT, per il codice
-├── THIRD-PARTY-NOTICES.txt  licenze di tutto ciò che sta nell'exe (in inglese)
-├── tools\               compila libheif senza parti GPL, elenca le licenze
+├── THIRD-PARTY-NOTICES.txt  licenze di tutto ciò che sta nell'exe e nell'installer (in inglese)
+├── tools\               compila libheif senza parti GPL e l'installer, elenca le licenze
 ├── BRAND.md             ciò che la licenza non copre: nome e mascotte (in inglese)
 ├── .github\workflows\   test automatici su GitHub
 ├── assets\              icona, parrocchetto e scritta usati dall'app
@@ -194,11 +196,13 @@ Testato con Python 3.14, Pillow 13, pillow-heif 1.9 e customtkinter 6. Pillow de
 .venv\Scripts\python -m ruff check .
 ```
 
-### Creare l'exe
+### Creare l'exe e l'installer
 ```
 build.bat
 ```
-Prepara `.venv`, esegue le prove e, se passano, produce `dist\Pixakeet.exe` (file unico, circa 25 MB). La prima volta compila anche libheif, e servono Docker e PowerShell 7: quella del pacchetto pillow-heif include x265, che è GPL. Alla fine controlla che ogni componente dell'exe sia in `THIRD-PARTY-NOTICES.txt`. La versione si cambia in `pixakeet\__init__.py`.
+Prepara `.venv`, esegue le prove e, se passano, produce `dist\Pixakeet.exe` (file unico, circa 25 MB). La prima volta compila anche libheif, e servono Docker e PowerShell 7: quella del pacchetto pillow-heif include x265, che è GPL. Alla fine controlla che ogni componente dell'exe sia in `THIRD-PARTY-NOTICES.txt`.
+
+Poi crea l'installer, `dist\Pixakeet-<versione>-windows-x64-setup.exe`, con [NSIS](https://nsis.sourceforge.io) 3.11 o successivo. Se NSIS è in una cartella insolita, indicala nella variabile d'ambiente `NSIS`. La versione si cambia in `pixakeet\__init__.py`.
 
 ---
 
@@ -211,8 +215,9 @@ Prepara `.venv`, esegue le prove e, se passano, produce `dist\Pixakeet.exe` (fil
 | *Originale conservato* | La conversione è riuscita, ma l'originale contiene altre immagini o un video, è aperto in un altro programma o la sua unità non ha il Cestino |
 | *Ha più fotogrammi o pagine* | È un'immagine animata o multipagina: scegli un altro formato di uscita e lascia spento *Sposta gli originali nel Cestino* |
 | La chiave API risulta vuota dopo aver cambiato PC o account | La chiave è cifrata per l'utente Windows che l'ha salvata: inseriscila di nuovo |
-| Il primo avvio dell'exe è lento | È normale: l'exe a file unico si estrae in una cartella temporanea |
-| Windows SmartScreen blocca l'exe | *Ulteriori informazioni* → *Esegui comunque* (l'exe non è firmato digitalmente) |
+| L'exe è lento ad aprirsi | È normale: l'exe a file unico si estrae ogni volta in una cartella temporanea. La versione installata si apre prima |
+| Windows SmartScreen blocca l'exe o l'installer | *Ulteriori informazioni* → *Esegui comunque* (non sono firmati digitalmente) |
+| L'installer dice che Pixakeet è aperto | Chiudilo e premi *Riprova*: l'installer non lo chiude mai a forza, per non interrompere una conversione |
 
 La cronologia delle versioni è in [CHANGELOG.md](CHANGELOG.md).
 

@@ -75,6 +75,7 @@ def components():
     yield ("charset-normalizer", *_dist("charset-normalizer"), "https://github.com/jawah/charset_normalizer", dist("charset-normalizer")[1],
            ("charset_normalizer",), r"charset_normalizer\\\w+\.cp\d+-win_amd64\.pyd")
     yield "certifi", *_dist("certifi"), "https://github.com/certifi/python-certifi", dist("certifi")[1], ("certifi",), None
+    yield "NSIS, for the installer", "", "zlib, bzip2 and CPL-1.0, see text", "https://nsis.sourceforge.io", [TEXTS / "nsis.txt"], (), None
     yield ("Wordmark font, subset of Merriweather Sans", "", "OFL-1.1", "https://github.com/SorkinType/Merriweather-Sans",
            [ROOT / "assets/brand/OFL-MerriweatherSans.txt"], (), None)
 

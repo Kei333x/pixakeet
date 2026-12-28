@@ -10,7 +10,9 @@ The interface is in English; Italian can be selected in *Settings*.
 
 Up to version 1.1 it was called **Photo Suite**: settings and key are picked up automatically.
 
-**Start:** double-click `Pixakeet.exe`. Python does not need to be installed.
+**Start:** double-click `Pixakeet.exe`, or open Pixakeet from the Start menu if you used the installer. Python does not need to be installed.
+
+The installer works for your user only, without administrator rights. Installing a newer version over the old one keeps your settings; so does uninstalling, which leaves them in `%APPDATA%\Pixakeet`.
 
 ---
 
@@ -149,15 +151,15 @@ If you come from Photo Suite, settings are read from `%APPDATA%\PhotoSuite` unti
 
 ```
 ├── Pixakeet.py          entry point
-├── build.bat            tests the code and creates the exe
+├── build.bat            tests the code and creates the exe and the installer
 ├── Pixakeet.spec        PyInstaller configuration
 ├── requirements.txt     app dependencies
 ├── requirements-dev.txt dependencies for tests, lint and build
 ├── pyproject.toml       pytest and ruff configuration
 ├── CHANGELOG.md         version history (in Italian)
 ├── LICENSE              MIT license, for the code
-├── THIRD-PARTY-NOTICES.txt  licenses of everything inside the exe
-├── tools\               builds libheif without GPL parts, lists the licenses
+├── THIRD-PARTY-NOTICES.txt  licenses of everything inside the exe and the installer
+├── tools\               builds libheif without GPL parts and the installer, lists the licenses
 ├── BRAND.md             what the license does not cover: name and mascot
 ├── .github\workflows\   automated tests on GitHub
 ├── assets\              icon, bird and wordmark used by the app
@@ -194,11 +196,13 @@ Tested with Python 3.14, Pillow 13, pillow-heif 1.9 and customtkinter 6. Pillow 
 .venv\Scripts\python -m ruff check .
 ```
 
-### Build the exe
+### Build the exe and the installer
 ```
 build.bat
 ```
-Prepares `.venv`, runs the tests and, if they pass, produces `dist\Pixakeet.exe` (single file, about 25 MB). The first time it also compiles libheif, which needs Docker and PowerShell 7: the one in the pillow-heif package includes x265, which is GPL. At the end it checks that every component of the exe is in `THIRD-PARTY-NOTICES.txt`. The version is set in `pixakeet\__init__.py`.
+Prepares `.venv`, runs the tests and, if they pass, produces `dist\Pixakeet.exe` (single file, about 25 MB). The first time it also compiles libheif, which needs Docker and PowerShell 7: the one in the pillow-heif package includes x265, which is GPL. At the end it checks that every component of the exe is in `THIRD-PARTY-NOTICES.txt`.
+
+It then creates the installer, `dist\Pixakeet-<version>-windows-x64-setup.exe`, with [NSIS](https://nsis.sourceforge.io) 3.11 or later. If NSIS is in an unusual folder, put its path in the `NSIS` environment variable. The version is set in `pixakeet\__init__.py`.
 
 ---
 
@@ -211,8 +215,9 @@ Prepares `.venv`, runs the tests and, if they pass, produces `dist\Pixakeet.exe`
 | *Original kept* | The conversion worked, but the original contains other images or a video, is open in another program, or its drive has no Recycle Bin |
 | *Has several frames or pages* | It is an animated or multi-page image: choose another output format and leave *Move originals to the Recycle Bin* off |
 | The API key is empty after changing PC or account | The key is encrypted for the Windows user who saved it: enter it again |
-| The first start of the exe is slow | This is normal: a single-file exe extracts itself to a temporary folder |
-| Windows SmartScreen blocks the exe | *More info* → *Run anyway* (the exe is not digitally signed) |
+| The exe is slow to start | This is normal: a single-file exe extracts itself to a temporary folder every time. The installed version starts faster |
+| Windows SmartScreen blocks the exe or the installer | *More info* → *Run anyway* (they are not digitally signed) |
+| The installer says that Pixakeet is running | Close it and press *Retry*: the installer never closes it by force, so as not to interrupt a conversion |
 
 The version history is in [CHANGELOG.md](CHANGELOG.md) (in Italian).
 

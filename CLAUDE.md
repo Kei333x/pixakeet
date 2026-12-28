@@ -5,7 +5,7 @@ App desktop per Windows (Python, customtkinter, Pillow). Interfaccia in inglese 
 ## Comandi
 - Prove: `.venv\Scripts\python -m pytest` (quelle di `test_ui.py` aprono la finestra vera, nascosta)
 - Lint: `.venv\Scripts\python -m ruff check .`
-- Exe: `build.bat` → `dist\Pixakeet.exe`
+- Exe e installer: `build.bat` → `dist\Pixakeet.exe` e `dist\Pixakeet-<versione>-windows-x64-setup.exe`
 
 ## Regole
 - Le foto dell'utente possono essere copie uniche. Ogni scrittura passa da `core.write_new` (mai sovrascrive) o `core.replace_file` (atomica); mai `open(percorso, "wb")` su un file dell'utente.
@@ -23,4 +23,5 @@ App desktop per Windows (Python, customtkinter, Pillow). Interfaccia in inglese 
 - Immagini in `assets/`: si modificano le sorgenti in `assets/brand/` e si rilancia `render.py`. La mascotte nasce dallo scheletro comune agli altri progetti: si adatta, non si ridisegna.
 - Nei test le impostazioni vanno deviate su una cartella temporanea (vedi `window` in `test_ui.py`).
 - L'exe non deve contenere codice GPL: la libheif di pip porta x265, quindi `Pixakeet.spec` la sostituisce con quella di `tools/libheif` (Kvazaar, scrive solo 8 bit). Un componente nuovo va aggiunto in `tools/notices.py`, che ferma la build se manca. A ogni release si allega `vendor/libheif/libheif-*-sources.zip`.
+- L'installer svuota `_internal` a ogni aggiornamento: per questo la cartella è fissa e `/D=` viene ignorato. Con l'app aperta si ferma, non la chiude.
 - Versione in `pixakeet/__init__.py`; ogni modifica visibile va in `CHANGELOG.md` e, se cambia l'uso, nei due README.
