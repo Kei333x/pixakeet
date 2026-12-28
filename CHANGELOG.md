@@ -1,5 +1,10 @@
 # Cronologia
 
+## 2.1.0 — 2026-12-28
+
+### Novità
+- Installer per Windows, in inglese e italiano: vale solo per l'utente attuale e non chiede permessi di amministratore. La versione installata si apre prima dell'exe a file unico, che resta disponibile.
+
 ## 2.0.0 — 2026-12-28
 
 **Photo Suite diventa Pixakeet**, con nome, icona e colori nuovi. Impostazioni e chiave API si ritrovano da sole; la cartella `%APPDATA%\PhotoSuite` resta intatta e la versione vecchia continua a funzionare.

@@ -1,16 +1,56 @@
-<img src="assets/icon.png" width="96" alt="Parrocchetto col ciuffo su fondo corallo">
+<p align="center">
+  <img src="assets/icon.png" width="112" alt="Parrocchetto col ciuffo che tiene una foto">
+</p>
 
-# Pixakeet
+<h1 align="center">Pixakeet</h1>
 
-[English](README.md) · **Italiano**
+<p align="center">
+  <b>Prepara, componi, rinomina e pulisci tante foto insieme, su Windows.</b><br>
+  Tutto avviene sul tuo PC: niente account, niente telemetria.
+</p>
 
-Prepara, unisce, rinomina e ripulisce le foto, a gruppi, su Windows: conversione da HEIC e altri formati, misure e peso, collage e PDF, nomi in serie, pulizia dei metadati e riconoscimento con l'AI. Tutto avviene sul PC; solo *Riconosci*, se lo usi, invia le foto a un servizio AI.
+<p align="center">
+  <a href="https://github.com/Kei333x/pixakeet/releases/latest"><img src="https://img.shields.io/github/v/release/Kei333x/pixakeet" alt="Ultima versione"></a>
+  <a href="https://github.com/Kei333x/pixakeet/actions/workflows/ci.yml"><img src="https://github.com/Kei333x/pixakeet/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
+  <img src="https://img.shields.io/badge/Windows-10%20%7C%2011-0078D4" alt="Windows 10 e 11">
+  <a href="LICENSE"><img src="https://img.shields.io/badge/code%20license-MIT-blue.svg" alt="Licenza del codice: MIT"></a>
+</p>
 
-L'interfaccia parte in inglese: l'italiano si sceglie in *Settings* → *Language*.
+<p align="center"><a href="README.md">English</a> · <b>Italiano</b></p>
 
-Fino alla 1.1 si chiamava **Photo Suite**: impostazioni e chiave vengono riprese da sole.
+<p align="center">
+  <img src="docs/screenshots/prepare.png" width="840" alt="Pagina Prepara: elenco delle foto, anteprima e opzioni di conversione">
+</p>
 
-**Avvio:** doppio clic su `Pixakeet.exe`. Non serve Python installato.
+| | |
+|---|---|
+| **Prepara** | Converte HEIC, JPG, PNG, WEBP, AVIF, TIFF, BMP e GIF; ritaglia, ridimensiona e resta sotto un peso massimo |
+| **Componi** | Collage, coppie fronte e retro, PDF con una foto per pagina |
+| **Rinomina** | Nomi, date e numeri in serie, con anteprima e annullamento |
+| **Privacy** | Mostra e toglie posizione e altri dati nascosti |
+| **Riconosci** | Un'AI facoltativa legge scontrini, oggetti in vendita e carte e propone i nomi, che controlli prima |
+
+Solo *Riconosci* invia foto online, a OpenRouter e con la tua chiave. Gli originali non vengono mai sovrascritti senza chiedere e vanno nel Cestino invece di essere eliminati. L'interfaccia parte in inglese: l'italiano si sceglie in *Settings* → *Language*.
+
+<p align="center">
+  <img src="docs/screenshots/privacy.png" width="400" alt="Pagina Privacy con la posizione salvata in una foto">
+  <img src="docs/screenshots/check-names.png" width="400" alt="Finestra Controlla i nomi con i nomi proposti per quattro scontrini">
+</p>
+
+<p align="center"><sub>Immagini e dati dimostrativi, interfaccia in inglese.</sub></p>
+
+## Scaricare
+
+Dall'[ultima release](https://github.com/Kei333x/pixakeet/releases/latest) prendi uno dei due:
+
+- **Installer**, `Pixakeet-<versione>-windows-x64-setup.exe`: aggiunge Pixakeet al menu Start, solo per il tuo utente e senza permessi di amministratore. Si apre prima e si aggiorna installandolo di nuovo sopra.
+- **Portatile**, `Pixakeet-<versione>-windows-amd64.zip`: estrailo e fai doppio clic su `Pixakeet.exe`.
+
+Serve Windows 10 o 11 a 64 bit, non Python. Non sono firmati digitalmente, quindi SmartScreen può mostrare un avviso: confronta l'impronta del file con `SHA256SUMS.txt` (`Get-FileHash <file>`), poi *Ulteriori informazioni* → *Esegui comunque*.
+
+Le impostazioni restano dopo gli aggiornamenti e anche se disinstalli, in `%APPDATA%\Pixakeet`. Fino alla 1.1 l'app si chiamava **Photo Suite**: impostazioni e chiave vengono riprese da sole.
+
+**Indice:** [Come si usa](#come-si-usa) · [Strumenti](#strumenti) · [Impostazioni](#impostazioni) · [Per lo sviluppo](#per-lo-sviluppo) · [Problemi comuni](#problemi-comuni) · [Licenza](#licenza)
 
 ---
 
@@ -149,16 +189,18 @@ Se arrivi da Photo Suite, le impostazioni si leggono da `%APPDATA%\PhotoSuite` f
 
 ```
 ├── Pixakeet.py          punto di avvio
-├── build.bat            prova il codice e crea l'exe
+├── build.bat            prova il codice e crea l'exe e l'installer
 ├── Pixakeet.spec        configurazione di PyInstaller
 ├── requirements.txt     dipendenze dell'app
 ├── requirements-dev.txt dipendenze per test, lint e build
 ├── pyproject.toml       configurazione di pytest e ruff
 ├── CHANGELOG.md         cronologia delle versioni
 ├── LICENSE              licenza MIT, per il codice
-├── THIRD-PARTY-NOTICES.txt  licenze di tutto ciò che sta nell'exe (in inglese)
-├── tools\               compila libheif senza parti GPL, elenca le licenze
+├── THIRD-PARTY-NOTICES.txt  licenze di tutto ciò che sta nell'exe e nell'installer (in inglese)
+├── tools\               compila libheif senza parti GPL e l'installer, elenca le licenze
 ├── BRAND.md             ciò che la licenza non copre: nome e mascotte (in inglese)
+├── SECURITY.md          come segnalare una vulnerabilità (in inglese)
+├── docs\screenshots\    immagini di questa pagina
 ├── .github\workflows\   test automatici su GitHub
 ├── assets\              icona, parrocchetto e scritta usati dall'app
 │   └── brand\           sorgenti dei disegni e render.py, che li rigenera con Chrome
@@ -194,11 +236,13 @@ Testato con Python 3.14, Pillow 13, pillow-heif 1.9 e customtkinter 6. Pillow de
 .venv\Scripts\python -m ruff check .
 ```
 
-### Creare l'exe
+### Creare l'exe e l'installer
 ```
 build.bat
 ```
-Prepara `.venv`, esegue le prove e, se passano, produce `dist\Pixakeet.exe` (file unico, circa 25 MB). La prima volta compila anche libheif, e servono Docker e PowerShell 7: quella del pacchetto pillow-heif include x265, che è GPL. Alla fine controlla che ogni componente dell'exe sia in `THIRD-PARTY-NOTICES.txt`. La versione si cambia in `pixakeet\__init__.py`.
+Prepara `.venv`, esegue le prove e, se passano, produce `dist\Pixakeet.exe` (file unico, circa 25 MB). La prima volta compila anche libheif, e servono Docker e PowerShell 7: quella del pacchetto pillow-heif include x265, che è GPL. Alla fine controlla che ogni componente dell'exe sia in `THIRD-PARTY-NOTICES.txt`.
+
+Poi crea l'installer, `dist\Pixakeet-<versione>-windows-x64-setup.exe`, con [NSIS](https://nsis.sourceforge.io) 3.11 o successivo. Se NSIS è in una cartella insolita, indicala nella variabile d'ambiente `NSIS`. La versione si cambia in `pixakeet\__init__.py`.
 
 ---
 
@@ -211,8 +255,9 @@ Prepara `.venv`, esegue le prove e, se passano, produce `dist\Pixakeet.exe` (fil
 | *Originale conservato* | La conversione è riuscita, ma l'originale contiene altre immagini o un video, è aperto in un altro programma o la sua unità non ha il Cestino |
 | *Ha più fotogrammi o pagine* | È un'immagine animata o multipagina: scegli un altro formato di uscita e lascia spento *Sposta gli originali nel Cestino* |
 | La chiave API risulta vuota dopo aver cambiato PC o account | La chiave è cifrata per l'utente Windows che l'ha salvata: inseriscila di nuovo |
-| Il primo avvio dell'exe è lento | È normale: l'exe a file unico si estrae in una cartella temporanea |
-| Windows SmartScreen blocca l'exe | *Ulteriori informazioni* → *Esegui comunque* (l'exe non è firmato digitalmente) |
+| L'exe è lento ad aprirsi | È normale: l'exe a file unico si estrae ogni volta in una cartella temporanea. La versione installata si apre prima |
+| Windows SmartScreen blocca l'exe o l'installer | *Ulteriori informazioni* → *Esegui comunque* (non sono firmati digitalmente) |
+| L'installer dice che Pixakeet è aperto | Chiudilo e premi *Riprova*: l'installer non lo chiude mai a forza, per non interrompere una conversione |
 
 La cronologia delle versioni è in [CHANGELOG.md](CHANGELOG.md).
 

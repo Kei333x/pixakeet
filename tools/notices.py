@@ -1,7 +1,8 @@
 """Licenze di ciò che finisce dentro Pixakeet.exe.
 
   python tools/notices.py                 riscrive THIRD-PARTY-NOTICES.txt
-  python tools/notices.py --check EXE     errore se l'exe contiene qualcosa di non elencato, o x265 (GPL)
+  python tools/notices.py --check EXE     errore se l'exe contiene qualcosa di non elencato, o x265 (GPL),
+                                          o se la cartella per l'installer ha file diversi dai suoi
 """
 import importlib.metadata as metadata
 import pathlib
@@ -75,6 +76,7 @@ def components():
     yield ("charset-normalizer", *_dist("charset-normalizer"), "https://github.com/jawah/charset_normalizer", dist("charset-normalizer")[1],
            ("charset_normalizer",), r"charset_normalizer\\\w+\.cp\d+-win_amd64\.pyd")
     yield "certifi", *_dist("certifi"), "https://github.com/certifi/python-certifi", dist("certifi")[1], ("certifi",), None
+    yield "NSIS, for the installer", "", "zlib, bzip2 and CPL-1.0, see text", "https://nsis.sourceforge.io", [TEXTS / "nsis.txt"], (), None
     yield ("Wordmark font, subset of Merriweather Sans", "", "OFL-1.1", "https://github.com/SorkinType/Merriweather-Sans",
            [ROOT / "assets/brand/OFL-MerriweatherSans.txt"], (), None)
 
@@ -89,7 +91,7 @@ def _dist(name):
 INTRO = """Pixakeet - licenses
 
 Pixakeet's own code is released under the MIT license, below. Its name and mascot are not: see BRAND.md.
-Pixakeet.exe also contains the software listed here, each part under its own license.
+Pixakeet.exe and its installer also contain the software listed here, each part under its own license.
 
 libheif and libde265 are covered by the GNU LGPL version 3, included below together with the GNU GPL that it refers to.
 They are used unmodified, as a separate DLL. Their complete source code and the scripts that build the DLL are in
@@ -130,6 +132,11 @@ def check(exe):
     problems += [f"contiene x265 (GPL): {n}" for n in archive.toc if n.lower().endswith((".dll", ".pyd")) and b"x265_api_get" in archive.extract(n)]
     if archive.extract(OUTPUT.name) != OUTPUT.read_bytes() or OUTPUT.read_text(encoding="utf-8") != text():
         problems.append(f"{OUTPUT.name} non è aggiornato")
+    folder = pathlib.Path(exe).with_suffix("") / "_internal"
+    for path in folder.rglob("*"):
+        name = str(path.relative_to(folder))
+        if path.suffix.lower() in (".dll", ".pyd", ".exe") and (name not in archive.toc or archive.extract(name) != path.read_bytes()):
+            problems.append(f"solo nella cartella per l'installer: {name}")
     return problems
 
 

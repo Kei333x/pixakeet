@@ -1,5 +1,5 @@
 @echo off
-rem Crea dist\Pixakeet.exe (file unico) in un ambiente isolato, secondo Pixakeet.spec
+rem Crea dist\Pixakeet.exe (file unico) e l'installer in un ambiente isolato, secondo Pixakeet.spec
 setlocal
 cd /d "%~dp0"
 if not exist ".venv\Scripts\python.exe" python -m venv .venv || exit /b 1
@@ -11,3 +11,4 @@ if not exist "vendor\libheif\libheif.dll" pwsh -NoProfile -File tools\libheif\bu
 ".venv\Scripts\python.exe" -m PyInstaller --noconfirm --clean Pixakeet.spec || exit /b 1
 ".venv\Scripts\python.exe" tools\notices.py --check dist\Pixakeet.exe || exit /b 1
 echo Creato dist\Pixakeet.exe
+".venv\Scripts\python.exe" tools\installer\build.py || exit /b 1
