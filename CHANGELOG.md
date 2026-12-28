@@ -1,6 +1,6 @@
 # Cronologia
 
-## Non rilasciato
+## 2.1.0 — 2026-12-28
 
 ### Novità
 - Installer per Windows, in inglese e italiano: vale solo per l'utente attuale e non chiede permessi di amministratore. La versione installata si apre prima dell'exe a file unico, che resta disponibile.
