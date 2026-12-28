@@ -207,8 +207,8 @@ def test_max_weight_is_respected(tmp_path):
     src = str(tmp_path / "n.png")
     Image.effect_noise((900, 700), 90).convert("RGB").save(src)
     for fmt in ("JPG", "WEBP"):
-        out, _, size, _ = core.convert_image(src, ConvertOptions(out_format=fmt, max_kb=60))
-        assert size == os.path.getsize(out) <= 60 * 1024
+        result = core.convert_image(src, ConvertOptions(out_format=fmt, max_kb=60))
+        assert result.after == os.path.getsize(result.path) <= 60 * 1024 and not result.warning
 
 
 def test_low_quality_with_unreachable_limit_does_not_crash(tmp_path):

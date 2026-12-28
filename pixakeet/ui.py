@@ -740,7 +740,7 @@ class App(RecognizePage, ctk.CTk, TkinterDnD.DnDWrapper):
                 self._replace_paths({src: r.path for src, r in ok.items() if not r.note}, reload=True)
             if ok:
                 self.last_output_dir = os.path.dirname(next(iter(ok.values())).path)
-            errors = errors + [f"{os.path.basename(src)}: {r.note}" for src, r in ok.items() if r.note]
+            errors = errors + [f"{os.path.basename(src)}: {text}" for src, r in ok.items() for text in (r.warning, r.note) if text]
             before = sum(r.before for r in ok.values())
             after = sum(r.after for r in ok.values())
             pct = ((before - after) / before * 100) if before else 0

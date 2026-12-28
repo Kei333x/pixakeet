@@ -1,10 +1,13 @@
 """Operazioni sulle immagini: conversione, ridimensionamento, collage, rinomina, metadati."""
+import ctypes
 import io
 import math
 import os
 import re
+import sys
 import tempfile
 import threading
+from ctypes import wintypes
 from dataclasses import dataclass
 from datetime import datetime
 from typing import NamedTuple
@@ -98,8 +101,8 @@ def open_image(path, max_size=None):
         img.load()
         out = ImageOps.exif_transpose(img)
     if max_size:
-        if out.mode in ("P", "PA", "1"):
-            out = _expand_palette(out)
+        if out.mode in ("P", "PA", "1", "I", "F") or out.mode.startswith("I;16"):  # non si riducono con un filtro
+            out = _normalize(out, None, to_8bit=True, edits=True)[0]
         out.thumbnail(max_size, Image.LANCZOS)
     return out
 
@@ -271,7 +274,25 @@ def strip_metadata(path, mode="all", out_path=None):
             clean = metadata.reencode_clean(img, mode, lambda frames, params: _save_frames(frames, fmt, params))
     written = write_new(out_path, clean) if out_path else replace_file(path, clean)
     os.utime(written, ns=(times.st_atime_ns, times.st_mtime_ns))
+    _set_creation_time(written, times)
     return written
+
+
+def _set_creation_time(path, times):
+    """Solo su Windows, dove Esplora file può ordinare per data di creazione. Se non riesce non è un errore."""
+    created = getattr(times, "st_birthtime_ns", None)
+    if sys.platform != "win32" or not created:
+        return
+    kernel32 = ctypes.WinDLL("kernel32")
+    kernel32.CreateFileW.restype = wintypes.HANDLE
+    kernel32.CreateFileW.argtypes = (wintypes.LPCWSTR, wintypes.DWORD, wintypes.DWORD, ctypes.c_void_p, wintypes.DWORD,
+                                     wintypes.DWORD, wintypes.HANDLE)
+    kernel32.SetFileTime.argtypes = (wintypes.HANDLE, ctypes.c_void_p, ctypes.c_void_p, ctypes.c_void_p)
+    kernel32.CloseHandle.argtypes = (wintypes.HANDLE,)
+    handle = kernel32.CreateFileW(path, 0x100, 7, None, 3, 0, None)  # FILE_WRITE_ATTRIBUTES, condiviso, solo se esiste
+    if handle != wintypes.HANDLE(-1).value:
+        kernel32.SetFileTime(handle, ctypes.byref(ctypes.c_uint64(created // 100 + 116_444_736_000_000_000)), None, None)
+        kernel32.CloseHandle(handle)
 
 
 def _save_frames(frames, fmt, params):
@@ -312,6 +333,7 @@ class ConvertResult(NamedTuple):
     before: int
     after: int
     note: str = ""  # perché l'originale è rimasto, quando si chiedeva di toglierlo
+    warning: str = ""  # la conversione è riuscita, ma non proprio come richiesto
 
 
 def _crop(img, ratio, mode):
@@ -380,8 +402,10 @@ def _normalize(img, icc, to_8bit, edits, fmt=None):
         return img.convert("I").point(lambda v: v * (1 / 257)).convert("L"), icc
     if img.mode in ("I", "F") and (to_8bit or fmt == "PNG"):
         low, high = img.getextrema()
-        scale = 1 / 257 if high > 255 else 1
+        scale = 1 / 257 if high > 255 else 255 if img.mode == "F" and high <= 1 else 1
         return img.point(lambda v: v * scale).convert("L"), icc
+    if img.mode in ("L", "RGB") and "transparency" in img.info and (edits or fmt != "PNG"):
+        return img.convert(img.mode + "A"), icc  # un colore indicato come trasparente: solo il PNG sa scriverlo così
     if img.mode == "PA" or (img.mode in ("P", "1") and (edits or to_8bit)):
         return _expand_palette(img), icc
     return img, icc
@@ -423,8 +447,7 @@ def _encode(img, fmt, quality, exif, icc):
     if fmt == "JPEG":
         if img.mode not in ("RGB", "L"):
             img = flatten(img)
-        img.save(buf, "JPEG", quality=quality, optimize=True, progressive=True,
-                 subsampling="4:2:0" if quality < 90 else "4:4:4", **params)
+        _save_jpeg(buf, img, quality=quality, progressive=True, subsampling="4:2:0" if quality < 90 else "4:4:4", **params)
     elif fmt == "PNG":
         img.save(buf, "PNG", optimize=True, **params)
     elif fmt in ("WEBP", "AVIF"):
@@ -434,6 +457,16 @@ def _encode(img, fmt, quality, exif, icc):
             img = flatten(img)
         img.save(buf, fmt, **({"quality": quality} if fmt in ("HEIF",) else {}), **params)
     return buf.getvalue()
+
+
+def _save_jpeg(buf, img, **params):
+    """Con optimize Pillow riserva uno spazio fisso, che una foto molto rumorosa può superare."""
+    try:
+        img.save(buf, "JPEG", optimize=True, **params)
+    except OSError:
+        buf.seek(0)
+        buf.truncate()
+        img.save(buf, "JPEG", **params | {"progressive": False})
 
 
 def flatten(img, bg=(255, 255, 255)):
@@ -471,6 +504,24 @@ def output_dir_for(src, opts):
     return opts.output
 
 
+def _copy_exif(source, gps):
+    """Copia staccata dal file, senza orientamento (già applicato ai pixel), struttura del file di partenza
+    e aggiunte dei programmi di fotoritocco. None se non resta nulla."""
+    copy = Image.Exif()
+    linked = (ExifTags.IFD.Exif, GPS_IFD)
+    for tag, value in metadata.drop_structural(source).items():
+        if tag not in (ORIENTATION, *linked, *metadata.EDITOR_TAGS):
+            copy[tag] = value
+    shooting = dict(source.get_ifd(ExifTags.IFD.Exif))
+    if ExifTags.IFD.Interop in shooting:
+        shooting[ExifTags.IFD.Interop] = source.get_ifd(ExifTags.IFD.Interop)
+    position = source.get_ifd(GPS_IFD) if gps else {}
+    copy.get_ifd(ExifTags.IFD.Exif).update(shooting)
+    if position:
+        copy.get_ifd(GPS_IFD).update(position)
+    return copy if len(copy) or shooting or position else None
+
+
 def convert_image(src, opts):
     """Converte/ottimizza un file. Restituisce un ConvertResult.
     Con opts.delete_original l'originale va nel Cestino; se non può andarci resta dov'è, con una nota."""
@@ -482,6 +533,8 @@ def convert_image(src, opts):
         if animated and (fmt is None or opts.delete_original):
             raise ValueError(tr("ha più fotogrammi o pagine: ne resterebbe solo il primo"))
         extra_images = src_format in ("HEIF", "MPO") and getattr(raw, "n_frames", 1) > 1
+        # prima di load, che per i TIFF chiude il file e perde i tag
+        exif = None if opts.metadata == "Rimuovi tutti" else _copy_exif(raw.getexif(), gps=opts.metadata == "Mantieni")
         raw.load()
         icc = raw.info.get("icc_profile")
         img = ImageOps.exif_transpose(raw)
@@ -490,19 +543,18 @@ def convert_image(src, opts):
         fmt = {"MPO": "JPEG", "DIB": "BMP"}.get(src_format, src_format)
         ext = os.path.splitext(src)[1].lower()
 
+    if opts.delete_original and src_format == "JPEG":
+        with FILE_LOCK, open(src, "rb") as f:
+            extra_images = metadata.has_attached_media(f.read())
+
     exif_bytes = None
-    if opts.metadata != "Rimuovi tutti":
-        exif = metadata.drop_structural(img.getexif())
-        exif.pop(ORIENTATION, None)  # già applicato ai pixel
-        if opts.metadata == "Rimuovi GPS":
-            exif.pop(GPS_IFD, None)
-        if len(exif):
+    if exif:
+        exif_bytes = exif.tobytes()
+        if fmt == "JPEG" and len(exif_bytes) > MAX_JPEG_EXIF:
+            exif.get_ifd(ExifTags.IFD.Exif).pop(ExifTags.Base.MakerNote, None)
             exif_bytes = exif.tobytes()
-            if fmt == "JPEG" and len(exif_bytes) > MAX_JPEG_EXIF:
-                exif.get_ifd(ExifTags.IFD.Exif).pop(ExifTags.Base.MakerNote, None)
-                exif_bytes = exif.tobytes()
-                if len(exif_bytes) > MAX_JPEG_EXIF:
-                    raise ValueError(tr("EXIF troppo grande per un JPG: scegli «Rimuovi tutti»"))
+            if len(exif_bytes) > MAX_JPEG_EXIF:
+                raise ValueError(tr("EXIF troppo grande per un JPG: scegli «Rimuovi tutti»"))
 
     watermark = opts.watermark.strip()
     ratio = CROPS[opts.crop]
@@ -529,10 +581,12 @@ def convert_image(src, opts):
     out_path = os.path.join(out_dir, name + ext)
     written = write_new(out_path, data, durable=opts.delete_original)
     result = ConvertResult(written, before, len(data))
+    if limit and len(data) > limit and fmt in ("JPEG", "WEBP", "AVIF"):
+        result = result._replace(warning=tr("non si riesce a scendere sotto il peso richiesto: {size}", size=human_size(len(data))))
     if not opts.delete_original:
         return result
     if extra_images:
-        return result._replace(note=tr("originale conservato: contiene altre immagini"))
+        return result._replace(note=tr("originale conservato: contiene altre immagini o un video"))
     try:
         with FILE_LOCK:
             trash.send(src)
@@ -592,7 +646,10 @@ def _collage_geometry(sizes, layout, columns, spacing, margin, max_cell):
                 math.sqrt(MAX_COLLAGE_PIXELS / (cols * cell_w * rows * cell_h)))
     if scale <= 0:
         raise ValueError(tr("Troppe immagini per un solo collage"))
-    return cols, rows, max(1, round(cell_w * scale)), max(1, round(cell_h * scale))
+    cell_w, cell_h = max(1, int(cell_w * scale)), max(1, int(cell_h * scale))  # per difetto: mai oltre il lato massimo
+    if max(gap_w + cols * cell_w, gap_h + rows * cell_h) > MAX_JPEG_SIDE:
+        raise ValueError(tr("Troppe immagini per un solo collage"))
+    return cols, rows, cell_w, cell_h
 
 
 def build_collage(paths, layout="Griglia", columns=0, spacing=20, margin=20,
@@ -619,7 +676,7 @@ def save_image(img, path, quality=92):
     if path.lower().endswith(".png"):
         img.save(buf, "PNG", optimize=True)
     else:
-        img.convert("RGB").save(buf, "JPEG", quality=quality, optimize=True)
+        _save_jpeg(buf, img.convert("RGB"), quality=quality)
     return write_new(path, buf.getvalue())
 
 

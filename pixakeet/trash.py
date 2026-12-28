@@ -2,6 +2,7 @@
 invece di eliminarlo per sempre come farebbe Windows da solo."""
 import ctypes
 import os
+import shutil
 import sys
 from ctypes import wintypes
 
@@ -13,6 +14,7 @@ if sys.platform == "win32":
 DRIVE_FIXED = 3
 FO_DELETE = 3
 FLAGS = 0x0004 | 0x0010 | 0x0040 | 0x0400 | 0x4000  # SILENT, NOCONFIRMATION, ALLOWUNDO, NOERRORUI, WANTNUKEWARNING
+POLICIES = r"Software\Microsoft\Windows\CurrentVersion\Policies\Explorer"
 BITBUCKET = r"Software\Microsoft\Windows\CurrentVersion\Explorer\BitBucket\Volume"
 
 
@@ -49,6 +51,18 @@ def _bin_settings(root):
     return tuple(values)
 
 
+def _forbidden_by_policy():
+    """Criterio di sistema «Non spostare i file eliminati nel Cestino»."""
+    for hive in (winreg.HKEY_LOCAL_MACHINE, winreg.HKEY_CURRENT_USER):
+        try:
+            with winreg.OpenKey(hive, POLICIES) as key:
+                if winreg.QueryValueEx(key, "NoRecycleFiles")[0]:
+                    return True
+        except OSError:
+            continue
+    return False
+
+
 def why_unavailable(path):
     """Testo del motivo per cui il file non può finire nel Cestino, oppure None."""
     if sys.platform != "win32":
@@ -62,9 +76,11 @@ def why_unavailable(path):
             ctypes.windll.shell32.SHQueryRecycleBinW(root.value, ctypes.byref(info)):
         return tr("questa unità non ha il Cestino")
     nuke, capacity = _bin_settings(root.value)
-    if nuke:
+    if nuke or _forbidden_by_policy():
         return tr("il Cestino è disattivato per questa unità")
-    if capacity and os.path.getsize(path) > capacity * 1024 * 1024:
+    # senza una scelta dell'utente Windows riserva almeno il 5% dell'unità
+    limit = capacity * 1024 * 1024 if capacity else shutil.disk_usage(root.value).total // 20
+    if os.path.getsize(path) > limit:
         return tr("il file è troppo grande per il Cestino")
     return None
 

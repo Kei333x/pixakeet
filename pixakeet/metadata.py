@@ -9,6 +9,11 @@ from .i18n import tr
 GPS_IFD = 0x8825
 XMP_TAG = 700  # XMP dentro l'EXIF, posizione abituale nei TIFF
 ORIENTATION = 0x0112
+EXIF_IFD = 0x8769
+T = Image.Transpose
+TURNS = {2: T.FLIP_LEFT_RIGHT, 3: T.ROTATE_180, 4: T.FLIP_TOP_BOTTOM, 5: T.TRANSPOSE, 6: T.ROTATE_270, 7: T.TRANSVERSE, 8: T.ROTATE_90}
+# dati di Photoshop e IPTC dentro i TIFF: livelli, didascalie e luoghi, non dati di scatto
+EDITOR_TAGS = (33723, 34377, 37724)
 
 EXIF_PREFIX = b"Exif\x00\x00"
 PNG_SIGNATURE = b"\x89PNG\r\n\x1a\n"
@@ -50,7 +55,7 @@ def strip_container(data, fmt, exif, mode):
 # ---------------------------------------------------------------- JPEG
 
 def _jpeg_segments(data):
-    """Divide un JPEG in (marker, bytes) fino allo SOS; il resto è restituito a parte."""
+    """Divide un JPEG in (marker, bytes) fino allo SOS; restituisce anche la posizione dello SOS."""
     if data[:2] != b"\xff\xd8":
         raise ValueError(tr("Non è un JPEG"))
     pos, segs = 2, []
@@ -62,7 +67,7 @@ def _jpeg_segments(data):
             pos += 1
             continue
         if marker == 0xDA:
-            return segs, data[pos:_jpeg_end(data, pos)]
+            return segs, pos
         length = struct.unpack(">H", data[pos + 2:pos + 4])[0]
         if length < 2 or pos + 2 + length > len(data):
             raise ValueError(tr("JPEG corrotto"))
@@ -91,6 +96,69 @@ def _jpeg_end(data, pos):
             pos += 2 + struct.unpack(">H", data[pos + 2:pos + 4])[0]
 
 
+def has_attached_media(data):
+    """Un JPEG con un video (foto animate) o un'altra immagine in coda. Non contano i pochi byte che
+    alcune fotocamere aggiungono a ogni scatto."""
+    try:
+        tail = data[_jpeg_end(data, _jpeg_segments(data)[1]):]
+    except (ValueError, struct.error):
+        return False
+    return tail[4:8] == b"ftyp" or b"ftypmp4" in tail or b"ftypisom" in tail or b"\xff\xd8\xff" in tail
+
+
+TIFF_SIZES = {1: 1, 2: 1, 3: 2, 4: 4, 5: 8, 6: 1, 7: 1, 8: 2, 9: 4, 10: 8, 11: 4, 12: 8}
+
+
+def _without_gps(tiff):
+    """Toglie posizione e XMP dal blocco EXIF senza spostare il resto: le note del produttore contengono
+    posizioni assolute, e riscrivendo il blocco diventerebbero illeggibili. None se il blocco è anomalo."""
+    order = {b"II*\x00": "<", b"MM\x00*": ">"}.get(tiff[:4])
+    if not order:
+        return None
+    data = bytearray(tiff)
+
+    def number(kind, at):
+        return struct.unpack_from(order + kind, data, at)[0]
+
+    def wipe(at, size):
+        if at + size > len(data):
+            raise ValueError
+        data[at:at + size] = bytes(size)
+
+    def wipe_value(entry):
+        size = TIFF_SIZES.get(number("H", entry + 2), 1) * number("I", entry + 4)
+        if size > 4:
+            wipe(number("I", entry + 8), size)
+
+    try:
+        ifd = number("I", 4)
+        total = number("H", ifd)
+        entries = [ifd + 2 + i * 12 for i in range(total)]
+        end = ifd + 2 + total * 12
+        following = bytes(data[end:end + 4])
+        kept = []
+        for entry in entries:
+            tag = number("H", entry)
+            if tag == GPS_IFD:
+                gps = number("I", entry + 8)
+                count = number("H", gps)
+                for i in range(count):
+                    wipe_value(gps + 2 + i * 12)
+                wipe(gps, 2 + count * 12)
+            elif tag == XMP_TAG:
+                wipe_value(entry)
+            else:
+                kept.append(entry)
+        body = struct.pack(order + "H", len(kept)) + b"".join(bytes(data[e:e + 12]) for e in kept) + following
+        wipe(ifd, 2 + total * 12 + len(following))
+        data[ifd:ifd + len(body)] = body
+        check = Image.Exif()
+        check.load(EXIF_PREFIX + bytes(data))
+        return None if GPS_IFD in check or XMP_TAG in check else bytes(data)
+    except (ValueError, struct.error, SyntaxError):
+        return None
+
+
 def _keep_jpeg_segment(marker, body, mode):
     if marker == 0xE1:  # l'EXIF viene riscritto a parte; l'XMP esprime la posizione in troppi modi per filtrarlo
         return False
@@ -106,7 +174,11 @@ def _keep_jpeg_segment(marker, body, mode):
 
 
 def _strip_jpeg(data, exif, mode):
-    segs, scan = _jpeg_segments(data)
+    segs, start = _jpeg_segments(data)
+    scan = data[start:_jpeg_end(data, start)]
+    if mode == "gps" and exif:
+        original = next((seg[4 + len(EXIF_PREFIX):] for marker, seg in segs if marker == 0xE1 and seg[4:].startswith(EXIF_PREFIX)), b"")
+        exif = _without_gps(original) or exif
     kept = [seg for marker, seg in segs if _keep_jpeg_segment(marker, seg[4:], mode)]
     if exif:
         payload = EXIF_PREFIX + exif
@@ -218,7 +290,7 @@ def reencode_clean(img, mode, save):
     compression = img.info.get("compression")
     dpi = img.info.get("dpi")
     primary = img.tell()
-    exif = b""
+    exif, turn = b"", None
     frames, durations = [], []
     for i in range(getattr(img, "n_frames", 1)):
         img.seek(i)
@@ -227,8 +299,11 @@ def reencode_clean(img, mode, save):
             tags = drop_structural(img.getexif())
             if img.format == "TIFF":
                 tags.pop(ORIENTATION, None)  # Pillow ha già ruotato i pixel
+            elif img.format == "AVIF" and getattr(img, "n_frames", 1) > 1:
+                turn = TURNS.get(tags.pop(ORIENTATION, 1))  # l'encoder va in crash con animazione e orientamento insieme
             exif = clean_exif(tags, mode)
-        frame = img.copy()
+            linked = EXIF_IFD in tags and mode == "gps"
+        frame = img.copy() if turn is None else img.transpose(turn)
         frame.info = {k: v for k, v in img.info.items() if k == "transparency"}
         frames.append(frame)
         durations.append(img.info.get("duration", 0))
@@ -240,6 +315,8 @@ def reencode_clean(img, mode, save):
     if img.format == "TIFF":
         lossless = {"tiff_lzw", "tiff_deflate", "tiff_adobe_deflate", "packbits", "group3", "group4"}
         params["compression"] = compression if compression in lossless else "tiff_adobe_deflate"
+        if linked:  # libtiff, che comprime, rifiuta i dati di scatto; senza compressione scrive Pillow
+            params["compression"] = "raw"
         if dpi:
             params["dpi"] = dpi
     if len(frames) > 1 and img.format == "HEIF":
