@@ -338,6 +338,7 @@ def _save_frames(frames, fmt, params):
     buf = io.BytesIO()
     if fmt in ("HEIF", "AVIF"):
         params["quality"] = 95
+        frames = [_normalize(f, None, to_8bit=True, edits=False)[0] if f.mode.startswith("I;16") else f for f in frames]
     if len(frames) > 1:
         params.update(save_all=True, append_images=frames[1:])
     if fmt in ("BMP", "DIB"):

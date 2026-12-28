@@ -31,9 +31,13 @@ def F(size=13, weight="normal"):
     return ctk.CTkFont(family=FONT, size=size, weight=weight)
 
 
+def resource(*parts):
+    """Percorso di un file del progetto: dentro l'exe sta nella cartella temporanea di PyInstaller."""
+    return os.path.join(getattr(sys, "_MEIPASS", os.path.dirname(os.path.dirname(os.path.abspath(__file__)))), *parts)
+
+
 def asset(name):
-    base = getattr(sys, "_MEIPASS", os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-    return os.path.join(base, "assets", name)
+    return resource("assets", name)
 
 
 def picture(name, height, dark_name=None):

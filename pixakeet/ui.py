@@ -40,6 +40,7 @@ from .theme import (
     asset,
     picture,
     place,
+    resource,
     show,
 )
 from .ui_recognize import APP_NAME, RecognizePage
@@ -1154,9 +1155,16 @@ class App(RecognizePage, ctk.CTk, TkinterDnD.DnDWrapper):
 
         box = self._section(body, outer, "Informazioni")
         ctk.CTkLabel(box, text=f"{APP_NAME} {__version__}", font=F(12), text_color=MUTED, anchor="w").grid(row=0, column=0, sticky="w")
+        self._btn(box, tr("Licenze"), self._open_licenses, height=32).grid(row=1, column=0, sticky="w", pady=(8, 0))
 
         self._btn(action, tr("Salva impostazioni"), self._save_settings, primary=True, height=44).grid(row=0, column=0, sticky="ew")
         return outer
+
+    def _open_licenses(self):
+        try:
+            os.startfile(resource("THIRD-PARTY-NOTICES.txt"))
+        except OSError as e:
+            self._set_status(tr("✕ Licenze non aperte: {e}", e=e), DANGER)
 
     def _forget(self):
         if self._is_busy() or not self._ask(tr("Dimenticare tutti i dati letti dall'AI, correzioni comprese?\n"

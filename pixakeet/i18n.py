@@ -248,6 +248,7 @@ EN = {
         "Drop files or folders into the window\nCtrl+O  add files\nCtrl+A  select all\nDel  remove from the list\n"
         "Double click  open the file\nCtrl+1…6  switch page\nCtrl+Enter  main button\nAlt+↑ ↓  move in the list\n\n"
         "Actions work on the selected files;\nwith no selection, on the whole list.",
+    "Licenze": "Licenses", "✕ Licenze non aperte: {e}": "✕ Could not open the licenses: {e}",
     "Informazioni": "About", "Salva impostazioni": "Save settings",
     "Dimenticare tutti i dati letti dall'AI, correzioni comprese?\nLe foto e i loro nomi non cambiano.":
         "Forget all data read by the AI, including your corrections?\nPhotos and their names do not change.",

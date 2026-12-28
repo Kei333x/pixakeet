@@ -682,3 +682,12 @@ def test_missing_key_is_reported_once(app, tmp_path, monkeypatch):
     app.run_recognize("analyze")
     wait(app, lambda: seen)
     assert len(seen[0]) == 1 and "3 foto non lette" in seen[0][0]
+
+
+def test_licenses_open_a_file_that_exists(app, monkeypatch):
+    opened = []
+    monkeypatch.setattr(os, "startfile", opened.append)
+    app._open_licenses()
+    assert len(opened) == 1
+    with open(opened[0], encoding="utf-8") as f:
+        assert "libde265" in f.read()
