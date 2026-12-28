@@ -648,3 +648,24 @@ def test_review_of_many_cards_is_quick(app, tmp_path):
     review.refresh()
     assert time.time() - start < 1.5
     review.close()
+
+
+def test_preview_text_fits_at_the_minimum_size(window, tmp_path):
+    folder = tmp_path / ("cartella_con_un_nome_molto_lungo" * 3)
+    folder.mkdir()
+    Image.new("RGB", (400, 300)).save(folder / "a.jpg")
+    window.add_paths([str(folder)])
+    wait(window, lambda: window.info and window.tree.get_children())
+    window.tree.selection_set(window.files[0])
+    wait(window, lambda: "MP" in window.preview_info.cget("text"))
+    width = 462  # il riquadro con la finestra alla misura minima; nei test è nascosta e non ha misure proprie
+    window._wrap_preview_info(width)
+    window.update_idletasks()
+    assert window.preview_info.winfo_reqwidth() <= width - 240 - 28 - 12
+
+
+def test_language_selector_follows_the_language(window):
+    window._set_language("English")
+    assert window.language_choice.get() == "English"
+    window._set_language("Italiano")
+    assert window.language_choice.get() == "Italiano"

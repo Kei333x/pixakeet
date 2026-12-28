@@ -56,6 +56,8 @@ PAGES = [("convert", "Prepara", "formato, misure, peso"), ("collage", "Componi",
 class Stopped(Exception):
     """L'utente ha premuto Ferma durante un lavoro a più passi."""
 
+PREVIEW_SIZE = (240, 200)
+
 
 class App(RecognizePage, ctk.CTk, TkinterDnD.DnDWrapper):
     def __init__(self, initial_paths=()):
@@ -200,6 +202,7 @@ class App(RecognizePage, ctk.CTk, TkinterDnD.DnDWrapper):
             part.destroy()
         i18n.use(language)
         self.cfg["language"] = language
+        self.language_choice.set(name)
         self.rn["pattern"].set(i18n.tokens(self.rn["pattern"].get()))
         self._build()
         self._fill_tree()
@@ -321,10 +324,11 @@ class App(RecognizePage, ctk.CTk, TkinterDnD.DnDWrapper):
         prev.grid_columnconfigure(1, weight=1)
         prev.grid_rowconfigure(0, weight=1)
         self._blank = ctk.CTkImage(Image.new("RGBA", (1, 1), (0, 0, 0, 0)), size=(1, 1))
-        self.preview = ctk.CTkLabel(prev, text=tr("Nessuna anteprima"), font=F(12), text_color=MUTED, width=300)
+        self.preview = ctk.CTkLabel(prev, text=tr("Nessuna anteprima"), font=F(12), text_color=MUTED, width=PREVIEW_SIZE[0])
         self.preview.grid(row=0, column=0, padx=14, pady=14, sticky="nsw")
         self.preview_info = ctk.CTkLabel(prev, text="", font=F(12), text_color=MUTED, justify="left", anchor="nw")
         self.preview_info.grid(row=0, column=1, sticky="nw", padx=6, pady=18)
+        prev.bind("<Configure>", lambda e: self._wrap_preview_info(e.width))
 
         self.scope_label = ctk.CTkLabel(wrap, text="", font=F(12), text_color=MUTED, anchor="w")
         self.scope_label.grid(row=4, column=0, sticky="ew", pady=(8, 0))
@@ -1428,7 +1432,7 @@ class App(RecognizePage, ctk.CTk, TkinterDnD.DnDWrapper):
         def job():
             if token != self._preview_token:  # nel frattempo è stato selezionato altro
                 return
-            img = core.open_image(path, (300, 200))
+            img = core.open_image(path, PREVIEW_SIZE)
             self.events.put(("call", lambda: self._set_preview(token, path, img)))
         self.preview_pool.submit(self._guard(job))
 
@@ -1445,7 +1449,11 @@ class App(RecognizePage, ctk.CTk, TkinterDnD.DnDWrapper):
             lines.append(f"{w} × {h} px  ·  {w * h / 1e6:.1f} MP")
             lines.append(f"{info['format']}  ·  {core.human_size(info['bytes'])}")
         lines += ["", os.path.dirname(path)]
-        self.preview_info.configure(text="\n".join(lines), wraplength=max(200, self.preview_info.winfo_width() - 10))
+        self.preview_info.configure(text="\n".join(lines))
+
+    def _wrap_preview_info(self, width):
+        room = width / ctk.ScalingTracker.get_widget_scaling(self) - PREVIEW_SIZE[0] - 48
+        self.preview_info.configure(wraplength=max(120, int(room)))
 
     def _open_selected(self):
         sel = self.tree.selection()

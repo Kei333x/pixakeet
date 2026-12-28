@@ -53,7 +53,7 @@ class RecognizePage:
         box = self._section(self.rc_psa, self.rc_psa, "Nomi e collage", "Foto: Nome_Numero_XXX_front / _back\n"
                             "Collage fronte | retro: Nome_Numero_Seriale.jpg")
         box.grid_columnconfigure(1, weight=1)
-        ctk.CTkLabel(box, text=tr("Spaziatura"), font=F(12), text_color=TEXT).grid(row=0, column=0, padx=(0, 12))
+        ctk.CTkLabel(box, text=tr("Spaziatura"), font=F(12), text_color=TEXT).grid(row=0, column=0, sticky="w", padx=(0, 12))
         self._slider(box, self.psa_spacing, 0, 60, "{:.0f}px").grid(row=0, column=1, sticky="ew")
 
         box = self._section(body, outer, "Dati letti", "Le foto vengono inviate a OpenRouter, ridotte e senza metadati. "
