@@ -18,6 +18,8 @@
 - L'app avvisa quando non riesce a stare sotto il peso massimo richiesto.
 
 ### Progetto
+- L'exe non contiene più x265, che è GPL: i file HEIC si scrivono con Kvazaar (BSD). Si leggono come prima.
+- *Settings* → *About* → *Licenses* apre le licenze di tutti i componenti (`THIRD-PARTY-NOTICES.txt`). I sorgenti di libheif e libde265 (LGPL) stanno accanto all'exe in ogni release.
 - Il codice ha la licenza MIT. Nome e parrocchetto ne restano fuori: vedi `BRAND.md`.
 
 ### Cambia rispetto a prima

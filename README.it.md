@@ -156,6 +156,8 @@ Se arrivi da Photo Suite, le impostazioni si leggono da `%APPDATA%\PhotoSuite` f
 ├── pyproject.toml       configurazione di pytest e ruff
 ├── CHANGELOG.md         cronologia delle versioni
 ├── LICENSE              licenza MIT, per il codice
+├── THIRD-PARTY-NOTICES.txt  licenze di tutto ciò che sta nell'exe (in inglese)
+├── tools\               compila libheif senza parti GPL, elenca le licenze
 ├── BRAND.md             ciò che la licenza non copre: nome e mascotte (in inglese)
 ├── .github\workflows\   test automatici su GitHub
 ├── assets\              icona, parrocchetto e scritta usati dall'app
@@ -196,7 +198,7 @@ Testato con Python 3.14, Pillow 13, pillow-heif 1.9 e customtkinter 6. Pillow de
 ```
 build.bat
 ```
-Prepara `.venv`, esegue le prove e, se passano, produce `dist\Pixakeet.exe` (file unico, circa 30 MB). La versione si cambia in `pixakeet\__init__.py`.
+Prepara `.venv`, esegue le prove e, se passano, produce `dist\Pixakeet.exe` (file unico, circa 25 MB). La prima volta compila anche libheif, e servono Docker e PowerShell 7: quella del pacchetto pillow-heif include x265, che è GPL. Alla fine controlla che ogni componente dell'exe sia in `THIRD-PARTY-NOTICES.txt`. La versione si cambia in `pixakeet\__init__.py`.
 
 ---
 
@@ -216,4 +218,4 @@ La cronologia delle versioni è in [CHANGELOG.md](CHANGELOG.md).
 
 ## Licenza
 
-[MIT](LICENSE): puoi usare, modificare e ridistribuire il codice liberamente. È fornito così com'è, senza garanzie. Il nome e il parrocchetto non rientrano nella licenza MIT: vedi [BRAND.md](BRAND.md). Il carattere della scritta è un sottoinsieme rinominato di Merriweather Sans, con licenza [OFL](assets/brand/OFL-MerriweatherSans.txt).
+[MIT](LICENSE): puoi usare, modificare e ridistribuire il codice liberamente. È fornito così com'è, senza garanzie. Il nome e il parrocchetto non rientrano nella licenza MIT: vedi [BRAND.md](BRAND.md). L'exe contiene anche software di altri, ogni parte con la propria licenza: vedi [THIRD-PARTY-NOTICES.txt](THIRD-PARTY-NOTICES.txt) o *Impostazioni* → *Informazioni* → *Licenze*. I sorgenti di libheif e libde265 (LGPL) sono allegati a ogni release. Il carattere della scritta è un sottoinsieme rinominato di Merriweather Sans, con licenza [OFL](assets/brand/OFL-MerriweatherSans.txt).

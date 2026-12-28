@@ -22,4 +22,5 @@ App desktop per Windows (Python, customtkinter, Pillow). Interfaccia in inglese 
 - `settings.OLD_PATH` è la cartella di Photo Suite: si legge soltanto.
 - Immagini in `assets/`: si modificano le sorgenti in `assets/brand/` e si rilancia `render.py`. La mascotte nasce dallo scheletro comune agli altri progetti: si adatta, non si ridisegna.
 - Nei test le impostazioni vanno deviate su una cartella temporanea (vedi `window` in `test_ui.py`).
+- L'exe non deve contenere codice GPL: la libheif di pip porta x265, quindi `Pixakeet.spec` la sostituisce con quella di `tools/libheif` (Kvazaar, scrive solo 8 bit). Un componente nuovo va aggiunto in `tools/notices.py`, che ferma la build se manca. A ogni release si allega `vendor/libheif/libheif-*-sources.zip`.
 - Versione in `pixakeet/__init__.py`; ogni modifica visibile va in `CHANGELOG.md` e, se cambia l'uso, nei due README.

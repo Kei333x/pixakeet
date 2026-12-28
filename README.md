@@ -156,6 +156,8 @@ If you come from Photo Suite, settings are read from `%APPDATA%\PhotoSuite` unti
 ├── pyproject.toml       pytest and ruff configuration
 ├── CHANGELOG.md         version history (in Italian)
 ├── LICENSE              MIT license, for the code
+├── THIRD-PARTY-NOTICES.txt  licenses of everything inside the exe
+├── tools\               builds libheif without GPL parts, lists the licenses
 ├── BRAND.md             what the license does not cover: name and mascot
 ├── .github\workflows\   automated tests on GitHub
 ├── assets\              icon, bird and wordmark used by the app
@@ -196,7 +198,7 @@ Tested with Python 3.14, Pillow 13, pillow-heif 1.9 and customtkinter 6. Pillow 
 ```
 build.bat
 ```
-Prepares `.venv`, runs the tests and, if they pass, produces `dist\Pixakeet.exe` (single file, about 30 MB). The version is set in `pixakeet\__init__.py`.
+Prepares `.venv`, runs the tests and, if they pass, produces `dist\Pixakeet.exe` (single file, about 25 MB). The first time it also compiles libheif, which needs Docker and PowerShell 7: the one in the pillow-heif package includes x265, which is GPL. At the end it checks that every component of the exe is in `THIRD-PARTY-NOTICES.txt`. The version is set in `pixakeet\__init__.py`.
 
 ---
 
@@ -216,4 +218,4 @@ The version history is in [CHANGELOG.md](CHANGELOG.md) (in Italian).
 
 ## License
 
-[MIT](LICENSE): you can use, modify and redistribute the code freely. It is provided as is, without warranty. The name and the parakeet are not covered by the MIT license: see [BRAND.md](BRAND.md). The wordmark font is a renamed subset of Merriweather Sans, under the [OFL](assets/brand/OFL-MerriweatherSans.txt) license.
+[MIT](LICENSE): you can use, modify and redistribute the code freely. It is provided as is, without warranty. The name and the parakeet are not covered by the MIT license: see [BRAND.md](BRAND.md). The exe also contains other people's software, each part under its own license: see [THIRD-PARTY-NOTICES.txt](THIRD-PARTY-NOTICES.txt) or *Settings* → *About* → *Licenses*. The source code of libheif and libde265 (LGPL) is attached to every release. The wordmark font is a renamed subset of Merriweather Sans, under the [OFL](assets/brand/OFL-MerriweatherSans.txt) license.

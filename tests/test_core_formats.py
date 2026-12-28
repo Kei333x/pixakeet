@@ -245,3 +245,12 @@ def test_video_location_is_found_but_random_bytes_are_not(tmp_path):
     assert all(core._has_embedded_gps(str(path), block) for block in (80, 92, 1000))
     path.write_bytes(b"\0" * 90 + b"\xa9xyz" + b"\x81\x90\x22\x07\x99" * 10)
     assert not core._has_embedded_gps(str(path))
+
+
+def test_sixteen_bit_grey_heic(tmp_path):
+    """L'encoder dell'exe (Kvazaar) scrive solo 8 bit: il grigio profondo va ridotto prima."""
+    path = str(tmp_path / "a.heic")
+    core.write_new(path, core._save_frames([Image.new("I;16", (64, 48), 257 * 100)], "HEIF", {}))
+    assert abs(Image.open(path).convert("L").getpixel((5, 5)) - 100) <= 2
+    assert os.path.exists(core.strip_metadata(path, "all", str(tmp_path / "b.heic")))
+    assert core.image_info(core.convert_image(path, ConvertOptions(out_format="Originale")).path)["format"] == "HEIF"
