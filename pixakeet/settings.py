@@ -1,12 +1,16 @@
-"""Impostazioni persistenti in %APPDATA%\\PhotoSuite\\settings.json."""
+"""Impostazioni persistenti in %APPDATA%\\Pixakeet\\settings.json."""
 import copy
 import json
 import os
 
 from . import core, dpapi
 
-DIR = os.path.join(os.environ.get("APPDATA", os.path.expanduser("~")), "PhotoSuite")
+HOME = os.environ.get("APPDATA", os.path.expanduser("~"))
+DIR = os.path.join(HOME, "Pixakeet")
 PATH = os.path.join(DIR, "settings.json")
+# Fino alla 1.1 l'app si chiamava Photo Suite: finché non si salva con il nome nuovo si legge da lì.
+# La cartella vecchia non viene toccata, così la versione precedente continua a funzionare.
+OLD_PATH = os.path.join(HOME, "PhotoSuite", "settings.json")
 DEFAULT_MODEL = "google/gemini-2.5-flash"
 
 DEFAULTS = {
@@ -15,7 +19,10 @@ DEFAULTS = {
     "appearance": "dark",
     "recursive": False,
     "convert": {},
+    "recipes": {},
+    "recognize": {},
     "collage": {},
+    "pdf": {},
 }
 
 
@@ -32,7 +39,7 @@ def merge(saved, defaults, choices=None):
 
 def load():
     try:
-        with open(PATH, encoding="utf-8") as f:
+        with open(PATH if os.path.exists(PATH) else OLD_PATH, encoding="utf-8") as f:
             saved = json.load(f)
     except (OSError, ValueError):
         saved = {}

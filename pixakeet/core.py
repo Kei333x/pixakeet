@@ -12,7 +12,7 @@ from typing import NamedTuple
 from PIL import ExifTags, Image, ImageCms, ImageColor, ImageDraw, ImageFont, ImageOps
 from pillow_heif import register_heif_opener
 
-from . import metadata
+from . import metadata, trash
 from .metadata import GPS_IFD, ORIENTATION
 
 register_heif_opener()
@@ -36,6 +36,13 @@ OUTPUT_FORMATS = {  # etichetta -> (formato PIL, estensione)
     "AVIF": ("AVIF", ".avif"),
     "Originale": (None, None),
 }
+CROPS = {  # etichetta -> larghezza / altezza
+    "Originale": None, "1:1": 1, "4:5": 4 / 5, "3:4": 3 / 4, "2:3": 2 / 3, "9:16": 9 / 16, "A4": 210 / 297,
+    "5:4": 5 / 4, "4:3": 4 / 3, "3:2": 3 / 2, "16:9": 16 / 9,
+}
+CROP_MODES = ("Ritaglia", "Aggiungi bordi")
+PDF_PAGES = ("A4", "Come la foto")
+PDF_WEIGHTS = {"Leggero": (1400, 72), "Medio": (2300, 82), "Massimo": (6000, 92)}  # etichetta -> (lato lungo, qualità)
 RESIZE_MODES = ("Nessuno", "Lato lungo", "Larghezza", "Altezza", "Percentuale")
 METADATA_MODES = ("Mantieni", "Rimuovi GPS", "Rimuovi tutti")
 WATERMARK_POSITIONS = ("Basso destra", "Basso sinistra", "Alto destra", "Alto sinistra", "Centro")
@@ -148,7 +155,7 @@ def write_new(path, data, durable=False):
 
 def replace_file(path, data):
     """Sostituisce il contenuto in modo atomico: se qualcosa va storto resta il file precedente."""
-    fd, tmp = tempfile.mkstemp(dir=os.path.dirname(os.path.abspath(path)), prefix=".photosuite_", suffix=".tmp")
+    fd, tmp = tempfile.mkstemp(dir=os.path.dirname(os.path.abspath(path)), prefix=".pixakeet_", suffix=".tmp")
     try:
         with os.fdopen(fd, "wb") as f:
             f.write(data)
@@ -284,6 +291,8 @@ def _save_frames(frames, fmt, params):
 class ConvertOptions:
     out_format: str = "JPG"
     quality: int = 90
+    crop: str = "Originale"       # una chiave di CROPS
+    crop_mode: str = "Ritaglia"   # Ritaglia | Aggiungi bordi
     resize_mode: str = "Nessuno"  # Nessuno | Lato lungo | Percentuale | Larghezza | Altezza
     resize_value: int = 1920
     max_kb: int = 0
@@ -301,24 +310,51 @@ class ConvertResult(NamedTuple):
     path: str
     before: int
     after: int
-    note: str = ""  # perché l'originale è rimasto, quando se ne chiedeva l'eliminazione
+    note: str = ""  # perché l'originale è rimasto, quando si chiedeva di toglierlo
+
+
+def _crop(img, ratio, mode):
+    """Porta l'immagine alla proporzione richiesta, tagliando al centro o aggiungendo bordi
+    (trasparenti se l'immagine lo è, altrimenti bianchi)."""
+    w, h = img.size
+    wider = w / h > ratio
+    if mode == "Ritaglia":
+        cw, ch = (max(1, round(h * ratio)), h) if wider else (w, max(1, round(w / ratio)))
+        left, top = (w - cw) // 2, (h - ch) // 2
+        return img if (cw, ch) == (w, h) else img.crop((left, top, left + cw, top + ch))
+    size = (w, max(h, round(w / ratio))) if wider else (max(w, round(h * ratio)), h)
+    if size == (w, h):
+        return img
+    _check_pixels(size)
+    if img.has_transparency_data and img.mode not in ("RGBA", "LA"):
+        img = img.convert("RGBA")
+    white = {"RGB": (255, 255, 255), "RGBA": (255, 255, 255, 0), "LA": (255, 0), "L": 255}.get(img.mode, 65535)
+    canvas = Image.new(img.mode, size, white)
+    canvas.paste(img, ((size[0] - w) // 2, (size[1] - h) // 2))
+    canvas.info = dict(img.info)
+    return canvas
+
+
+def _check_pixels(size):
+    if size[0] * size[1] > MAX_OUTPUT_PIXELS:
+        raise ValueError(f"Dimensioni richieste troppo grandi: {size[0]} × {size[1]} px")
 
 
 def _resize(img, mode, value):
+    """Solo «Percentuale» può ingrandire: le misure in pixel sono un massimo."""
     w, h = img.size
     if mode == "Lato lungo" and max(w, h) > value:
         scale = value / max(w, h)
     elif mode == "Percentuale":
         scale = value / 100
-    elif mode == "Larghezza" and w != value:
+    elif mode == "Larghezza" and w > value:
         scale = value / w
-    elif mode == "Altezza" and h != value:
+    elif mode == "Altezza" and h > value:
         scale = value / h
     else:
         return img
     size = (max(1, round(w * scale)), max(1, round(h * scale)))
-    if size[0] * size[1] > MAX_OUTPUT_PIXELS:
-        raise ValueError(f"Dimensioni richieste troppo grandi: {size[0]} × {size[1]} px")
+    _check_pixels(size)
     return img.resize(size, Image.LANCZOS)
 
 
@@ -436,7 +472,7 @@ def output_dir_for(src, opts):
 
 def convert_image(src, opts):
     """Converte/ottimizza un file. Restituisce un ConvertResult.
-    Un file esistente viene sostituito solo se è l'originale e opts.delete_original è attivo."""
+    Con opts.delete_original l'originale va nel Cestino; se non può andarci resta dov'è, con una nota."""
     before = os.path.getsize(src)
     fmt, ext = OUTPUT_FORMATS[opts.out_format]
     with open_raw(src) as raw:
@@ -468,12 +504,15 @@ def convert_image(src, opts):
                     raise ValueError("EXIF troppo grande per un JPG: scegli «Rimuovi tutti»")
 
     watermark = opts.watermark.strip()
-    edits = opts.resize_mode != "Nessuno" or bool(watermark)
+    ratio = CROPS[opts.crop]
+    edits = opts.resize_mode != "Nessuno" or bool(watermark) or bool(ratio)
     img, icc = _normalize(img, icc, to_8bit=fmt not in ("PNG", "TIFF") or bool(watermark), edits=edits, fmt=fmt)
     # Alcuni encoder copiano da info commenti, XMP ed EXIF: si tiene solo ciò che serve ai pixel.
     # Il profilo colore ICC, passato a parte, si mantiene sempre: non contiene dati personali.
     img.info = {k: v for k, v in img.info.items() if k == "transparency"}
 
+    if ratio:
+        img = _crop(img, ratio, opts.crop_mode)
     img = _resize(img, opts.resize_mode, opts.resize_value)
     if watermark:
         img = _watermark(img, watermark, opts.watermark_pos, opts.watermark_opacity)
@@ -487,18 +526,24 @@ def convert_image(src, opts):
     os.makedirs(out_dir, exist_ok=True)
     name = os.path.splitext(os.path.basename(src))[0] + ILLEGAL_CHARS.sub("_", opts.suffix)
     out_path = os.path.join(out_dir, name + ext)
-    same_file = os.path.normcase(os.path.abspath(out_path)) == os.path.normcase(os.path.abspath(src))
-    if opts.delete_original and extra_images:
-        return ConvertResult(write_new(out_path, data), before, len(data), "originale conservato: contiene altre immagini")
-    if opts.delete_original and same_file:
-        return ConvertResult(replace_file(src, data), before, len(data))
-    result = ConvertResult(write_new(out_path, data, durable=opts.delete_original), before, len(data))
-    if opts.delete_original:
+    written = write_new(out_path, data, durable=opts.delete_original)
+    result = ConvertResult(written, before, len(data))
+    if not opts.delete_original:
+        return result
+    if extra_images:
+        return result._replace(note="originale conservato: contiene altre immagini")
+    try:
+        with FILE_LOCK:
+            trash.send(src)
+    except OSError as e:
+        return result._replace(note=f"originale conservato: {e.strerror or e}")
+    if os.path.normcase(os.path.abspath(out_path)) == os.path.normcase(os.path.abspath(src)):
         try:
             with FILE_LOCK:
-                os.remove(src)
-        except OSError as e:
-            return result._replace(note=f"convertito, ma l'originale non si può eliminare: {e.strerror or e}")
+                os.rename(written, src)
+            return result._replace(path=src)
+        except OSError:
+            pass  # il nuovo file resta con il nome numerato, l'originale è nel Cestino
     return result
 
 
@@ -508,6 +553,18 @@ def _fit(img, w, h, mode):
     if mode == "Riempi":
         return ImageOps.fit(img, (w, h), Image.LANCZOS)
     return ImageOps.contain(img, (w, h), Image.LANCZOS)
+
+
+def _flat_srgb(img, bg=(255, 255, 255)):
+    """RGB senza trasparenza e senza profilo colore: chi riceve i pixel non saprebbe quale profilo avevano."""
+    img, icc = _normalize(img, img.info.get("icc_profile"), to_8bit=True, edits=True)
+    img = flatten(img, bg)
+    if icc:
+        try:
+            img = ImageCms.profileToProfile(img, io.BytesIO(icc), ImageCms.createProfile("sRGB"), outputMode="RGB")
+        except (ImageCms.PyCMSError, OSError):
+            pass  # profilo rovinato, o di un'immagine in scala di grigi
+    return img
 
 
 def _collage_geometry(sizes, layout, columns, spacing, margin, max_cell):
@@ -548,8 +605,7 @@ def build_collage(paths, layout="Griglia", columns=0, spacing=20, margin=20,
                                margin * 2 + rows * cell_h + (rows - 1) * spacing), color)
     for idx, path in enumerate(paths):
         r, c = divmod(idx, cols)
-        img, _ = _normalize(open_image(path), None, to_8bit=True, edits=True)
-        tile = _fit(flatten(img, color), cell_w, cell_h, fit)
+        tile = _fit(_flat_srgb(open_image(path), color), cell_w, cell_h, fit)
         x = margin + c * (cell_w + spacing) + (cell_w - tile.width) // 2
         y = margin + r * (cell_h + spacing) + (cell_h - tile.height) // 2
         canvas.paste(tile, (x, y))
@@ -564,6 +620,54 @@ def save_image(img, path, quality=92):
     else:
         img.convert("RGB").save(buf, "JPEG", quality=quality, optimize=True)
     return write_new(path, buf.getvalue())
+
+
+# ---------------------------------------------------------------- PDF
+
+def build_pdf(paths, page="A4", margin_mm=10, weight="Medio", on_page=lambda number: None):
+    """Un PDF con una foto per pagina, senza metadati. Restituisce i byte. Le foto si caricano una
+    alla volta. on_page riceve il numero di pagine finite: se solleva un errore, il lavoro si ferma."""
+    side, quality = PDF_WEIGHTS[weight]
+    out, offsets = bytearray(b"%PDF-1.7\n%\xe2\xe3\xcf\xd3\n"), {}
+
+    def add(number, head, stream=None):
+        offsets[number] = len(out)
+        out.extend(f"{number} 0 obj\n".encode())
+        if stream is None:
+            out.extend(f"<<{head}>>".encode())
+        else:
+            out.extend(f"<<{head}/Length {len(stream)}>>\nstream\n".encode() + stream + b"\nendstream")
+        out.extend(b"\nendobj\n")
+
+    for i, path in enumerate(paths):
+        img = _flat_srgb(open_image(path, (side, side)))
+        img.info = {}
+        w, h = img.size
+        point = 72 / 25.4
+        if page == "A4":
+            pw, ph = (210 * point, 297 * point) if h >= w else (297 * point, 210 * point)
+            margin = margin_mm * point
+        else:
+            margin = margin_mm * point
+            pw, ph = w * 72 / 150 + margin * 2, h * 72 / 150 + margin * 2
+        scale = min((pw - margin * 2) / w, (ph - margin * 2) / h)
+        dw, dh = w * scale, h * scale
+        first = 3 + i * 3
+        add(first, f"/Type/Page/Parent 2 0 R/MediaBox[0 0 {pw:.2f} {ph:.2f}]/Contents {first + 1} 0 R"
+                   f"/Resources<</XObject<</I {first + 2} 0 R>>>>")
+        add(first + 1, "", f"q {dw:.2f} 0 0 {dh:.2f} {(pw - dw) / 2:.2f} {(ph - dh) / 2:.2f} cm /I Do Q".encode())
+        add(first + 2, f"/Type/XObject/Subtype/Image/Width {w}/Height {h}/ColorSpace/DeviceRGB/BitsPerComponent 8"
+                       "/Filter/DCTDecode", _encode(img, "JPEG", quality, None, None))
+        on_page(i + 1)
+    add(1, "/Type/Catalog/Pages 2 0 R")
+    kids = " ".join(f"{3 + i * 3} 0 R" for i in range(len(paths)))
+    add(2, f"/Type/Pages/Count {len(paths)}/Kids[{kids}]")
+    start = len(out)
+    out.extend(f"xref\n0 {len(offsets) + 1}\n0000000000 65535 f \n".encode())
+    for number in sorted(offsets):
+        out.extend(f"{offsets[number]:010} 00000 n \n".encode())
+    out.extend(f"trailer\n<</Size {len(offsets) + 1}/Root 1 0 R>>\nstartxref\n{start}\n%%EOF\n".encode())
+    return bytes(out)
 
 
 # ---------------------------------------------------------------- rinomina

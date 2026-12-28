@@ -1,8 +1,12 @@
-# Photo Suite
+<img src="assets/icon.png" width="96" alt="Parrocchetto col ciuffo su fondo corallo">
 
-Suite di strumenti foto per Windows: conversione HEIC e altri formati, ottimizzazione, collage, rinomina in blocco, pulizia dei metadati e gestione delle carte PSA tramite AI.
+# Pixakeet
 
-**Avvio:** doppio clic su `PhotoSuite.exe`. Non serve Python installato.
+Prepara, unisce, rinomina e ripulisce le foto, a gruppi, su Windows: conversione da HEIC e altri formati, misure e peso, collage e PDF, nomi in serie, pulizia dei metadati e riconoscimento con l'AI. Tutto avviene sul PC; solo *Riconosci*, se lo usi, invia le foto a un servizio AI.
+
+Fino alla 1.1 si chiamava **Photo Suite**: impostazioni e chiave vengono riprese da sole.
+
+**Avvio:** doppio clic su `Pixakeet.exe`. Non serve Python installato.
 
 ---
 
@@ -13,7 +17,8 @@ Suite di strumenti foto per Windows: conversione HEIC e altri formati, ottimizza
 3. **Imposta le opzioni** nel pannello a destra e premi il pulsante in basso.
 
 Le azioni si applicano **ai file selezionati**; se non ne selezioni nessuno, **a tutti** i file della lista (la riga sotto la lista indica sempre a cosa si applicheranno).
-A fine operazione la barra di stato mostra il risultato e il pulsante **Apri cartella** apre la cartella di destinazione.
+A fine operazione la barra di stato mostra il risultato e il pulsante **Apri cartella** apre la cartella di destinazione. Durante un'operazione su più file il pulsante **Ferma** la interrompe: i file già fatti restano, quelli in corso vengono completati.
+Il ciuffo del parrocchetto segue lo stato scritto nella barra: morbido quando è pronto, a metà mentre lavora, dritto quando aspetta una tua risposta, piatto se qualcosa non va.
 
 ### Scorciatoie
 
@@ -29,39 +34,43 @@ A fine operazione la barra di stato mostra il risultato e il pulsante **Apri car
 
 ## Strumenti
 
-### ⇄ Converti e ottimizza
+### Prepara
 - **Formati letti:** HEIC/HEIF, JPG, PNG, WEBP, AVIF, TIFF, BMP, GIF, JFIF.
 - **Formati in uscita:** JPG, PNG, WEBP, AVIF oppure *Originale* (stesso formato, utile per ridimensionare o comprimere soltanto).
 - **Qualità** da 40 a 100 (formati con perdita).
-- **Ridimensiona** per lato lungo (non ingrandisce mai), larghezza, altezza o percentuale.
-- **Peso massimo per file** in KB: la qualità viene ridotta automaticamente fino a rientrare nel limite e, se non basta, viene ridotta anche la risoluzione. Vale per JPG, WEBP e AVIF: negli altri formati il limite è ignorato.
+- **Proporzione:** 1:1, 4:5, 3:4, 2:3, 9:16, A4, 5:4, 4:3, 3:2 e 16:9. *Ritaglia* taglia al centro, *Aggiungi bordi* tiene la foto intera e aggiunge bordi bianchi (trasparenti se la foto ha trasparenze).
+- **Ridimensiona** per lato lungo, larghezza, altezza o percentuale. Le misure in pixel sono un massimo e non ingrandiscono mai; per ingrandire usa una percentuale sopra 100.
+- **Peso massimo per file** in KB: la qualità viene ridotta automaticamente fino a rientrare nel limite e, se non basta, viene ridotta anche la risoluzione. Vale per JPG, WEBP e AVIF: con PNG il campo è spento, e con *Originale* il limite è ignorato negli altri formati.
 - **Metadati:** mantieni l'EXIF, rimuovi solo il GPS oppure rimuovi tutto. Commenti e XMP non passano mai al file convertito.
 - **Filigrana** di testo, con posizione e opacità regolabili.
 - **Destinazione:** accanto agli originali, nella sottocartella `convertite`, oppure in una cartella a scelta; suffisso opzionale (es. `_web`). I file esistenti non vengono mai sovrascritti, nemmeno l'originale quando il formato non cambia (si aggiunge `_1`, `_2`, …).
-- **Elimina originali** dopo la conversione (chiede conferma). Se formato, cartella e nome non cambiano, il file convertito prende il posto dell'originale.
-- **GIF, WEBP, PNG, AVIF e TIFF con più fotogrammi o pagine:** la conversione usa solo il primo. Per non perdere gli altri, l'app rifiuta questi file con *Originale* e con *Elimina originali*. I HEIC e i JPG che contengono altre immagini vengono convertiti, ma l'originale resta e l'app lo segnala.
-- **Preset rapidi:**
+- **Sposta gli originali nel Cestino** dopo la conversione (chiede conferma). Se formato, cartella e nome non cambiano, il file convertito prende il nome dell'originale. Se il Cestino non può accogliere il file (unità di rete, schede e chiavette, Cestino disattivato, file troppo grande), l'originale resta dov'è e l'app lo segnala.
+- **GIF, WEBP, PNG, AVIF e TIFF con più fotogrammi o pagine:** la conversione usa solo il primo. Per non perdere gli altri, l'app rifiuta questi file con *Originale* e quando gli originali vanno nel Cestino. I HEIC e i JPG che contengono altre immagini vengono convertiti, ma l'originale resta e l'app lo segnala.
+- **Ricette:** un clic imposta formato, proporzione, misure, peso e metadati; filigrana e destinazione restano com'erano.
 
-| Preset | Impostazioni |
+| Ricetta | Impostazioni |
 |---|---|
-| HEIC → JPG | JPG qualità 95, dimensioni e metadati invariati |
-| Web | WEBP 80, lato lungo 1920 px, nessun metadato |
-| Email | JPG 75, lato lungo 1280 px, max 500 KB, senza GPS |
-| Social | JPG 90, larghezza 1080 px, nessun metadato |
-| Vinted/eBay | JPG 85, lato lungo 1600 px, nessun metadato |
+| Apri ovunque | JPG qualità 95, dimensioni e metadati invariati (utile per i HEIC) |
+| Per un sito | WEBP 80, lato lungo massimo 1920 px, nessun metadato |
+| Da allegare | JPG 75, lato lungo massimo 1280 px, max 500 KB, senza GPS |
+| Da pubblicare | JPG 90, larghezza massima 1080 px, nessun metadato |
+| Annuncio | JPG 85, lato lungo massimo 1600 px, nessun metadato |
+
+- **Ricette tue:** *+ Salva queste opzioni* salva con un nome tutte le opzioni della pagina, filigrana e destinazione comprese. L'invio degli originali nel Cestino non si salva: si sceglie ogni volta. La ✕ accanto al nome elimina la ricetta.
 
 L'orientamento della foto (rotazione EXIF degli smartphone) viene sempre applicato correttamente.
 
-### ▦ Collage
+### Componi
 - **Unico collage:** tutti i file in un'unica immagine; ti chiede dove salvarla (JPG o PNG).
 - **A coppie:** un collage ogni 2 file, nell'ordine della lista (es. fronte + retro), salvato come `NomePrimoFile_collage.jpg` accanto al primo file. Con un numero dispari di file l'ultimo resta fuori e l'app lo segnala.
-- **Disposizione:** griglia (colonne automatiche o da 1 a 6), orizzontale o verticale.
+- **PDF:** una foto per pagina, nell'ordine della lista, in un file che scegli tu. Pagine A4 (verticali o orizzontali come la foto) oppure grandi quanto la foto, margine da 0 a 40 mm e tre livelli di peso. I metadati delle foto non entrano nel PDF.
+- **Disposizione dei collage:** griglia (colonne automatiche o da 1 a 6), orizzontale o verticale.
 - **Adattamento:** *Adatta* mostra l'intera immagine, *Riempi* ritaglia per riempire la cella.
 - **Spaziatura, margine** e **colore di sfondo** regolabili.
 - **Anteprima** prima di salvare.
 - Con moltissime foto le celle vengono rimpicciolite: un collage non supera 150 megapixel né 65.000 px per lato.
 
-### ✎ Rinomina in blocco
+### Rinomina
 Schema del nome con segnaposto (i pulsanti sotto il campo inseriscono i più usati):
 
 | Segnaposto | Significato |
@@ -75,9 +84,9 @@ Schema del nome con segnaposto (i pulsanti sotto il campo inseriscono i più usa
 
 Sono disponibili anche numero iniziale, trova/sostituisci e maiuscole/minuscole. L'anteprima si aggiorna mentre scrivi (mostra i primi 40 file).
 Se un file non si può rinominare, per esempio perché aperto in un altro programma, l'intero lotto torna ai nomi originali.
-**↶ Annulla** ripristina l'ultima rinomina (anche quelle fatte da *Carte PSA*), finché l'app resta aperta.
+**↶ Annulla** ripristina l'ultima rinomina (anche quelle fatte da *Riconosci*), finché l'app resta aperta.
 
-### ⌖ Metadati e privacy
+### Privacy
 - Mostra i dati del file selezionato: fotocamera, obiettivo, data di scatto, esposizione e **posizione GPS** (segnalata con ⚠, anche quando si trova fuori dall'EXIF).
 - **Rimuovi tutti** i metadati oppure **solo il GPS**.
 - Salva una **copia `_clean`** oppure **sovrascrive** l'originale (chiede conferma).
@@ -94,22 +103,36 @@ I TIFF, HEIC e AVIF con più di 8 bit per canale scenderebbero a 8: per questi *
 
 Nei JPG vengono tolti anche i contenuti accodati alla foto, perché possono contenere la posizione: il video delle *foto animate* e le immagini secondarie (mappa HDR, profondità). Succede anche con *Solo GPS*.
 
-### ★ Carte PSA · AI
-Per le foto di carte gradate PSA (richiede una chiave OpenRouter, vedi *Impostazioni*).
+### Riconosci
+L'AI guarda le foto, ne legge i dati e propone un nome. Richiede una chiave OpenRouter (vedi *Impostazioni*): le foto vengono inviate a OpenRouter ridotte a 1600 px e senza metadati.
 
-1. **Analizza:** l'AI riconosce fronte/retro, nome, numero della carta, seriale (cert) e voto. Analizza 4 foto in parallelo e non ripete l'analisi su file già analizzati. Se il servizio è occupato riprova da sola, per un massimo di 3 tentativi.
-2. **Rinomina:** `Nome_Numero_XXX_front.jpg` / `Nome_Numero_XXX_back.jpg` (XXX = ultime 3 cifre del seriale).
-3. **Collage:** fronte | retro affiancati, salvati come `Nome_Numero_Seriale.jpg` nella cartella del fronte.
+| Scheda | Dati letti | Nome proposto |
+|---|---|---|
+| Carta gradata PSA | nome, numero, seriale, voto, fronte o retro | `Nome_Numero_XXX_front` / `_back` (XXX = ultime 3 cifre del seriale) |
+| Oggetto in vendita | oggetto, marca, colore, misura | `{titolo}_{marca}_{colore}_{misura}` |
+| Scontrino o documento | data, emittente, tipo, totale | `{data}_{emittente}_{totale}` |
+| Scheda tua | fino a 8 dati scelti da te | tutti i dati in fila |
 
-Fronte e retro vengono abbinati **tramite il seriale**, in qualsiasi ordine. Se nel lotto c'è solo il retro e l'AI non ne ricava il nome, questo viene preso da un file `…_XXX_front` già presente nella stessa cartella, purché una sola carta abbia quelle 3 cifre.
-Le foto vengono inviate a OpenRouter ridotte a 1600 px e senza metadati.
-I passi 2 e 3 eseguono automaticamente l'analisi, se non è già stata fatta.
+Lo schema del nome si può cambiare, tranne che per le carte PSA. Un dato che manca sparisce dal nome insieme al suo separatore; `{originale}` è il nome di adesso.
 
-### ⚙ Impostazioni
+1. **Leggi:** analizza 4 foto in parallelo. Se il servizio è occupato riprova da sola, per un massimo di 3 tentativi.
+2. **Rinomina…:** apre *Controlla i nomi*, con la foto accanto ai dati letti. Puoi correggere ogni dato, escludere un file o annullare: **nessun file cambia nome finché non confermi**. ⚠ segnala i dati che l'AI non ha letto.
+3. **Collage** (solo carte PSA): fronte | retro affiancati, salvati come `Nome_Numero_Seriale.jpg` nella cartella del fronte.
+
+I passi 2 e 3 leggono da soli le foto non ancora lette. I dati letti e le tue correzioni restano salvati sul PC: la stessa foto non viene inviata e pagata due volte, nemmeno se cambia nome o cartella. Per rileggerla premi *Leggi* quando tutte le foto scelte sono già state lette.
+
+Nelle carte PSA fronte e retro vengono abbinati **tramite il seriale**, in qualsiasi ordine, e una correzione vale per entrambi. Se nel lotto c'è solo il retro e l'AI non ne ricava il nome, questo viene preso da un file `…_XXX_front` già presente nella stessa cartella, purché una sola carta abbia quelle 3 cifre.
+
+### Impostazioni
 - **Chiave API OpenRouter** e **modello** (predefinito `google/gemini-2.5-flash`), con il pulsante *Verifica chiave*.
+- **Dimentica le analisi salvate:** elimina dal PC tutti i dati letti dall'AI.
 - Tema **scuro/chiaro** (selettore in basso a sinistra).
 
-Le impostazioni (chiave, ultime opzioni usate, tema) sono salvate in `%APPDATA%\PhotoSuite\settings.json`, **non** dentro l'exe. La chiave è **cifrata** con la protezione dati di Windows (DPAPI): si legge solo dal tuo account su questo PC. Una chiave salvata in chiaro dalla 1.0 viene cifrata al primo salvataggio. In alternativa la chiave può essere fornita con la variabile d'ambiente `OPENROUTER_API_KEY`.
+Le impostazioni (chiave, ultime opzioni usate, ricette, tema) sono salvate in `%APPDATA%\Pixakeet\settings.json`, **non** dentro l'exe. La chiave è **cifrata** con la protezione dati di Windows (DPAPI): si legge solo dal tuo account su questo PC. Una chiave salvata in chiaro dalla 1.0 viene cifrata al primo salvataggio. In alternativa la chiave può essere fornita con la variabile d'ambiente `OPENROUTER_API_KEY`.
+
+I dati letti dall'AI stanno in `%APPDATA%\Pixakeet\recognized.json`, **in chiaro**: possono contenere importi e nomi presi da scontrini e documenti.
+
+Se arrivi da Photo Suite, le impostazioni si leggono da `%APPDATA%\PhotoSuite` finché non ne salvi di nuove. Quella cartella non viene modificata: puoi eliminarla quando non usi più la versione vecchia.
 
 ---
 
@@ -118,33 +141,38 @@ Le impostazioni (chiave, ultime opzioni usate, tema) sono salvate in `%APPDATA%\
 ### Struttura
 
 ```
-photo_suite\
-├── PhotoSuite.py        punto di avvio
+├── Pixakeet.py          punto di avvio
 ├── build.bat            prova il codice e crea l'exe
-├── PhotoSuite.spec      configurazione di PyInstaller
+├── Pixakeet.spec        configurazione di PyInstaller
 ├── requirements.txt     dipendenze dell'app
 ├── requirements-dev.txt dipendenze per test, lint e build
 ├── pyproject.toml       configurazione di pytest e ruff
 ├── CHANGELOG.md         cronologia delle versioni
 ├── .github\workflows\   test automatici su GitHub
-├── assets\              icona (icon.ico, icon.png)
-├── photo_suite\
-│   ├── core.py          conversione, collage, rinomina, lettura metadati, scrittura sicura dei file
+├── assets\              icona, parrocchetto e scritta usati dall'app
+│   └── brand\           sorgenti dei disegni e render.py, che li rigenera con Chrome
+├── pixakeet\
+│   ├── core.py          conversione, ritaglio, collage, PDF, rinomina, scrittura sicura dei file
 │   ├── metadata.py      pulizia dei metadati formato per formato
-│   ├── ai.py            analisi, abbinamento e nomi delle carte PSA
+│   ├── trash.py         spostamento nel Cestino, con rifiuto se non è recuperabile
+│   ├── recipes.py       ricette pronte e controllo di quelle salvate
+│   ├── ai.py            invio delle foto a OpenRouter, regole delle carte PSA
+│   ├── recognize.py     schede di Riconosci, nomi proposti, analisi salvate
 │   ├── settings.py      lettura e scrittura di settings.json
 │   ├── dpapi.py         cifratura della chiave API
-│   └── ui.py            interfaccia (customtkinter + tkinterdnd2)
+│   ├── theme.py         colori, carattere e immagini
+│   ├── ui.py            interfaccia (customtkinter + tkinterdnd2)
+│   └── ui_recognize.py  pagina Riconosci e finestra Controlla i nomi
 └── tests\               prove automatiche (anche sulla finestra vera, nascosta)
 ```
 
-`core.py`, `metadata.py` e `ai.py` non dipendono dall'interfaccia e si possono usare anche da script.
+I moduli diversi da `ui*.py` e `theme.py` non dipendono dall'interfaccia e si possono usare anche da script.
 
 ### Eseguire dal sorgente
 ```
 python -m venv .venv
 .venv\Scripts\pip install -r requirements-dev.txt
-.venv\Scripts\python PhotoSuite.py [file o cartelle da caricare]
+.venv\Scripts\python Pixakeet.py [file o cartelle da caricare]
 ```
 Testato con Python 3.14, Pillow 13, pillow-heif 1.9 e customtkinter 6. Pillow deve essere almeno 13.0: le versioni precedenti hanno vulnerabilità note nella lettura delle immagini.
 
@@ -158,7 +186,7 @@ Testato con Python 3.14, Pillow 13, pillow-heif 1.9 e customtkinter 6. Pillow de
 ```
 build.bat
 ```
-Prepara `.venv`, esegue le prove e, se passano, produce `dist\PhotoSuite.exe` (file unico, circa 30 MB). La versione si cambia in `photo_suite\__init__.py`.
+Prepara `.venv`, esegue le prove e, se passano, produce `dist\Pixakeet.exe` (file unico, circa 30 MB). La versione si cambia in `pixakeet\__init__.py`.
 
 ---
 
@@ -166,12 +194,12 @@ Prepara `.venv`, esegue le prove e, se passano, produce `dist\PhotoSuite.exe` (f
 
 | Problema | Soluzione |
 |---|---|
-| *Inserisci la chiave API OpenRouter* o errore 401 nelle Carte PSA | Inserisci o rigenera la chiave in Impostazioni e premi *Verifica chiave* |
+| *Inserisci la chiave API OpenRouter* o errore 401 in Riconosci | Inserisci o rigenera la chiave in Impostazioni e premi *Verifica chiave* |
 | Un file compare come «illeggibile» | Il file è danneggiato o non è un'immagine supportata (conta il contenuto, non l'estensione) |
-| *Originale conservato* o *non si può eliminare* | La conversione è riuscita, ma l'originale contiene altre immagini oppure è aperto in un altro programma |
-| *Ha più fotogrammi o pagine* | È un'immagine animata o multipagina: scegli un altro formato di uscita e lascia spenta *Elimina originali* |
+| *Originale conservato* | La conversione è riuscita, ma l'originale contiene altre immagini, è aperto in un altro programma o la sua unità non ha il Cestino |
+| *Ha più fotogrammi o pagine* | È un'immagine animata o multipagina: scegli un altro formato di uscita e lascia spento *Sposta gli originali nel Cestino* |
 | La chiave API risulta vuota dopo aver cambiato PC o account | La chiave è cifrata per l'utente Windows che l'ha salvata: inseriscila di nuovo |
 | Il primo avvio dell'exe è lento | È normale: l'exe a file unico si estrae in una cartella temporanea |
 | Windows SmartScreen blocca l'exe | *Ulteriori informazioni* → *Esegui comunque* (l'exe non è firmato digitalmente) |
 
-La cronologia delle versioni è in [CHANGELOG.md](CHANGELOG.md).
+La cronologia delle versioni è in [CHANGELOG.md](CHANGELOG.md). Il carattere della scritta è un sottoinsieme rinominato di Merriweather Sans, con licenza [OFL](assets/brand/OFL-MerriweatherSans.txt).

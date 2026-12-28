@@ -1,4 +1,4 @@
-"""Riconoscimento carte PSA tramite modello vision su OpenRouter."""
+"""Lettura delle foto con un modello vision su OpenRouter, più le regole delle carte PSA."""
 import base64
 import io
 import json
@@ -37,7 +37,7 @@ def _encode(path, max_side=1600):
 
 
 def _request(method, url, api_key, timeout, payload=None):
-    headers = {"Authorization": f"Bearer {api_key}", "X-Title": "Photo Suite"}
+    headers = {"Authorization": f"Bearer {api_key}", "X-Title": "Pixakeet"}
     for attempt in range(1, ATTEMPTS + 1):
         try:
             r = requests.request(method, url, headers=headers, json=payload, timeout=timeout, allow_redirects=False)
@@ -57,13 +57,14 @@ def _request(method, url, api_key, timeout, payload=None):
         raise AIError("Risposta dell'API non leggibile") from e
 
 
-def analyze_card(path, api_key, model):
+def analyze(path, api_key, model, prompt=PROMPT, parse=None):
+    """Invia una foto e restituisce i dati letti; senza prompt e parse riconosce una carta PSA."""
     if not api_key:
         raise AIError("Chiave API OpenRouter mancante: inseriscila in Impostazioni.")
     payload = {
         "model": model,
         "messages": [{"role": "user", "content": [
-            {"type": "text", "text": PROMPT},
+            {"type": "text", "text": prompt},
             {"type": "image_url", "image_url": {"url": f"data:image/jpeg;base64,{_encode(path)}"}},
         ]}],
         "temperature": 0,
@@ -73,11 +74,10 @@ def analyze_card(path, api_key, model):
         text = reply["choices"][0]["message"]["content"] or ""
     except (KeyError, IndexError, TypeError) as e:
         raise AIError("Risposta dell'API senza contenuto") from e
-    return parse_card(text)
+    return (parse or parse_card)(text)
 
 
-def parse_card(text):
-    """Il testo viene da un modello che legge una foto: ogni campo è ripulito prima dell'uso."""
+def parse_json(text):
     m = re.search(r"\{.*\}", text, re.S)
     try:
         data = json.loads(m.group(0)) if m else None
@@ -85,19 +85,28 @@ def parse_card(text):
         data = None
     if not isinstance(data, dict):
         raise AIError(f"Risposta non valida: {text[:120]}")
+    return data
 
-    def field(key):
-        value = data.get(key)
-        value = "" if value is None else str(value).strip()
-        return "" if value.lower() in ("null", "none") else value
 
-    return {
-        "side": "back" if field("side").lower().startswith("b") else "front",
-        "name": field("name")[:80] or None,
-        "number": re.sub(r"[^\w-]", "", field("number").split("/")[0])[:20] or None,
-        "serial": re.sub(r"[^0-9]", "", field("serial"))[:20] or None,
-        "grade": field("grade")[:20] or None,
-    }
+def text_field(data, key):
+    value = data.get(key)
+    value = "" if value is None else str(value).strip()
+    return "" if value.lower() in ("null", "none") else value
+
+
+def clean_card_field(key, value):
+    """Il testo viene da un modello che legge una foto, o dall'utente: si ripulisce prima dell'uso."""
+    if key == "number":
+        return re.sub(r"[^\w-]", "", value.split("/")[0])[:20] or None
+    if key == "serial":
+        return re.sub(r"[^0-9]", "", value)[:20] or None
+    return value.strip()[:80 if key == "name" else 20] or None
+
+
+def parse_card(text):
+    data = parse_json(text)
+    side = "back" if text_field(data, "side").lower().startswith("b") else "front"
+    return {"side": side} | {k: clean_card_field(k, text_field(data, k)) for k in ("name", "number", "serial", "grade")}
 
 
 def test_key(api_key):

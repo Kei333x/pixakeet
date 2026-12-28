@@ -1,5 +1,31 @@
 # Cronologia
 
+## 2.0.0 — 2026-12-28
+
+**Photo Suite diventa Pixakeet**, con nome, icona e colori nuovi. Impostazioni e chiave API si ritrovano da sole; la cartella `%APPDATA%\PhotoSuite` resta intatta e la versione vecchia continua a funzionare.
+
+### Novità
+- Gli strumenti si chiamano Prepara, Componi, Rinomina, Privacy e Riconosci, con una riga di spiegazione. I preset sono diventati ricette: Apri ovunque, Per un sito, Da allegare, Da pubblicare, Annuncio.
+- Ricette personali: si salvano con un nome tutte le opzioni di Prepara.
+- Foto in PDF, una per pagina, in A4 o grandi quanto la foto.
+- Ritaglio a proporzione (1:1, 4:5, 16:9, A4…), al centro o con bordi.
+- «Riconosci» legge anche oggetti in vendita, scontrini e documenti, o i dati scelti da te. Le carte PSA funzionano come prima.
+- I nomi proposti dall'AI si controllano e correggono accanto alla foto prima di rinominare. Prima la rinomina partiva subito.
+- I dati letti dall'AI restano salvati sul PC: la stessa foto non si paga due volte. Si cancellano da Impostazioni.
+- Pulsante Ferma per le operazioni su più file.
+
+### Cambia rispetto a prima
+- **Incompatibile:** gli originali vanno nel Cestino invece di essere eliminati. Dove il Cestino non c'è (rete, schede, chiavette) restano al loro posto, con un avviso.
+- **Incompatibile:** «Larghezza» e «Altezza» non ingrandiscono più le foto piccole, nemmeno con la ricetta per i social. Per ingrandire si usa la percentuale.
+- **Incompatibile:** l'exe si chiama `Pixakeet.exe`: i collegamenti a quello vecchio vanno rifatti.
+
+### Correzioni
+- I collage ignoravano il profilo colore: le foto Display P3 degli iPhone risultavano spente.
+- Con PNG il campo «Peso massimo» era attivo ma senza effetto. Ora è spento.
+
+### Prestazioni
+- Conversione e pulizia lavorano su un massimo di 4 foto insieme invece di 2.
+
 ## 1.1.0 — 2026-12-22
 
 ### Perdita di dati

@@ -1,4 +1,4 @@
-"""Interfaccia di Photo Suite."""
+"""Interfaccia di Pixakeet."""
 import os
 import queue
 import re
@@ -13,37 +13,45 @@ import customtkinter as ctk
 from PIL import Image, ImageTk
 from tkinterdnd2 import DND_FILES, TkinterDnD
 
-from . import __version__, ai, core, settings
+from . import __version__, ai, core, recipes, recognize, settings
+from .theme import (
+    ACCENT,
+    ACCENT_HOVER,
+    BG,
+    BORDER,
+    DANGER,
+    FONT,
+    MARK,
+    MUTED,
+    ON_ACCENT,
+    ROW_SELECTED,
+    SELECTED,
+    SELECTED_HOVER,
+    SIDEBAR,
+    SIDEBAR_HOVER,
+    SUCCESS,
+    SURFACE,
+    SURFACE_2,
+    TEXT,
+    F,
+    asset,
+    picture,
+)
+from .ui_recognize import APP_NAME, RecognizePage
 
-APP_NAME = "Photo Suite"
-
-ACCENT = ("#4F5BD5", "#6C7BFF")
-ACCENT_HOVER = ("#3E49B8", "#5868F0")
-BG = ("#F3F4F8", "#111318")
-SURFACE = ("#FFFFFF", "#1A1D24")
-SURFACE_2 = ("#ECEEF4", "#232731")
-BORDER = ("#DDE0E8", "#2C313C")
-TEXT = ("#161A22", "#E8EAF0")
-MUTED = ("#6B7280", "#8A91A0")
-DANGER = ("#D64545", "#F06A6A")
-SUCCESS = ("#1F9D55", "#43C47A")
-
-PRESETS = {
-    "HEIC → JPG": dict(out_format="JPG", quality=95, resize_mode="Nessuno", max_kb=0, metadata="Mantieni"),
-    "Web": dict(out_format="WEBP", quality=80, resize_mode="Lato lungo", resize_value=1920, max_kb=0, metadata="Rimuovi tutti"),
-    "Email": dict(out_format="JPG", quality=75, resize_mode="Lato lungo", resize_value=1280, max_kb=500, metadata="Rimuovi GPS"),
-    "Social": dict(out_format="JPG", quality=90, resize_mode="Larghezza", resize_value=1080, max_kb=0, metadata="Rimuovi tutti"),
-    "Vinted/eBay": dict(out_format="JPG", quality=85, resize_mode="Lato lungo", resize_value=1600, max_kb=0, metadata="Rimuovi tutti"),
-}
-
-FONT = "Segoe UI"
+MOODS = ("idle", "work", "ask", "error")
+WORKERS = min(4, max(2, (os.cpu_count() or 2) // 2))  # oltre 4 si guadagna poco e la memoria cresce
+COLLAGE_WORKERS = 2  # un collage può occupare centinaia di MB
+PAGES = [("convert", "Prepara", "formato, misure, peso"), ("collage", "Componi", "collage, coppie, PDF"),
+         ("rename", "Rinomina", "nomi e numeri in serie"), ("meta", "Privacy", "via posizione e dati"),
+         ("recognize", "Riconosci", "l'AI legge e propone il nome")]
 
 
-def F(size=13, weight="normal"):
-    return ctk.CTkFont(family=FONT, size=size, weight=weight)
+class Stopped(Exception):
+    """L'utente ha premuto Ferma durante un lavoro a più passi."""
 
 
-class App(ctk.CTk, TkinterDnD.DnDWrapper):
+class App(RecognizePage, ctk.CTk, TkinterDnD.DnDWrapper):
     def __init__(self, initial_paths=()):
         super().__init__()
         self.TkdndVersion = TkinterDnD._require(self)
@@ -59,10 +67,14 @@ class App(ctk.CTk, TkinterDnD.DnDWrapper):
         self.files = []          # percorsi in ordine
         self.info = {}           # path -> dict(format,size,bytes)
         self.thumbs = {}         # path -> PhotoImage
-        self.psa_results = {}    # path -> analisi AI
+        self.results = {}        # path -> {firma della scheda: dati letti dall'AI}
+        self.digests = {}        # path -> impronta del contenuto, chiave delle analisi salvate
+        self.memory = recognize.Memory(os.path.join(settings.DIR, "recognized.json"))
+        self.review = None       # finestra «Controlla i nomi», se aperta
         self.undo_stack = []     # liste di (vecchio, nuovo)
         self.last_output_dir = None
         self.busy = False
+        self.skipped = 0         # elementi saltati con Ferma nell'ultima operazione
         self.cancelled = threading.Event()
         self.events = queue.Queue()
         self.pool = ThreadPoolExecutor(max_workers=3)
@@ -91,8 +103,7 @@ class App(ctk.CTk, TkinterDnD.DnDWrapper):
     # ------------------------------------------------------------ struttura
 
     def _set_icon(self):
-        base = getattr(sys, "_MEIPASS", os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-        ico = os.path.join(base, "assets", "icon.ico")
+        ico = asset("icon.ico")
         if os.path.exists(ico):
             try:
                 self.iconbitmap(ico)
@@ -101,40 +112,47 @@ class App(ctk.CTk, TkinterDnD.DnDWrapper):
                 pass
 
     def _build_sidebar(self):
-        bar = ctk.CTkFrame(self, width=220, corner_radius=0, fg_color=SURFACE, border_width=0)
+        bar = ctk.CTkFrame(self, width=228, corner_radius=0, fg_color=SIDEBAR, border_width=0)
         bar.grid(row=0, column=0, sticky="nsw")
         bar.grid_propagate(False)
         bar.grid_columnconfigure(0, weight=1)
-
-        logo = ctk.CTkFrame(bar, fg_color="transparent")
-        logo.grid(row=0, column=0, sticky="ew", padx=20, pady=(24, 28))
-        ctk.CTkLabel(logo, text="◆", font=F(30, "bold"), text_color=ACCENT).pack(side="left", pady=(0, 4))
-        box = ctk.CTkFrame(logo, fg_color="transparent")
-        box.pack(side="left", padx=10)
-        ctk.CTkLabel(box, text=APP_NAME, font=F(18, "bold"), text_color=TEXT, anchor="w").pack(anchor="w")
-        ctk.CTkLabel(box, text="Strumenti foto", font=F(11), text_color=MUTED, anchor="w").pack(anchor="w")
+        ctk.CTkLabel(bar, text="", image=picture("wordmark-light.png", 36, "wordmark-dark.png")).grid(
+            row=0, column=0, sticky="w", padx=22, pady=(24, 18))
 
         self.nav = {}
-        items = [("convert", "⇄", "Converti e ottimizza"), ("collage", "▦", "Collage"),
-                 ("rename", "✎", "Rinomina in blocco"), ("meta", "⌖", "Metadati e privacy"),
-                 ("psa", "★", "Carte PSA · AI")]
-        for i, (key, icon, label) in enumerate(items, start=1):
-            self.nav[key] = self._nav_button(bar, icon, label, key, i)
+        for i, (key, label, sub) in enumerate(PAGES, start=1):
+            self._nav_item(bar, label, sub, key, i)
 
         bar.grid_rowconfigure(10, weight=1)
-        self.nav["settings"] = self._nav_button(bar, "⚙", "Impostazioni", "settings", 11)
+        self.moods = {m: picture(f"mascot-{m}.png", 104) for m in MOODS}
+        self.mascot = ctk.CTkLabel(bar, text="", image=self.moods["idle"])
+        self.mascot.grid(row=10, column=0, sticky="s", pady=(8, 10))
+        self._nav_item(bar, "Impostazioni", "", "settings", 11)
 
-        theme = ctk.CTkSegmentedButton(bar, values=["Scuro", "Chiaro"], command=self._toggle_theme,
-                                       font=F(12), selected_color=ACCENT, selected_hover_color=ACCENT_HOVER)
+        theme = ctk.CTkSegmentedButton(bar, values=["Scuro", "Chiaro"], command=self._toggle_theme, font=F(12), text_color=TEXT,
+                                       fg_color=SURFACE_2, unselected_color=SURFACE_2, unselected_hover_color=BORDER,
+                                       selected_color=SELECTED, selected_hover_color=SELECTED_HOVER)
         theme.set("Scuro" if self.cfg.get("appearance") == "dark" else "Chiaro")
         theme.grid(row=12, column=0, sticky="ew", padx=16, pady=(8, 20))
 
-    def _nav_button(self, parent, icon, label, key, row):
-        b = ctk.CTkButton(parent, text=f" {icon}    {label}", anchor="w", height=40, corner_radius=10,
-                          font=F(13), fg_color="transparent", text_color=TEXT, hover_color=SURFACE_2,
-                          command=lambda: self.show_page(key))
-        b.grid(row=row, column=0, sticky="ew", padx=12, pady=2)
-        return b
+    def _nav_item(self, parent, label, sub, key, row):
+        item = ctk.CTkFrame(parent, fg_color="transparent", corner_radius=10, cursor="hand2")
+        item.grid(row=row, column=0, sticky="ew", padx=12, pady=2)
+        title = ctk.CTkLabel(item, text=label, font=F(14, "bold"), anchor="w", height=20)
+        title.pack(fill="x", padx=12, pady=(7, 0 if sub else 7))
+        labels = [title]
+        if sub:
+            labels.append(ctk.CTkLabel(item, text=sub, font=F(11), anchor="w", height=16))
+            labels[1].pack(fill="x", padx=12, pady=(0, 7))
+        for widget in (item, *labels):
+            widget.bind("<Button-1>", lambda e: self.show_page(key))
+            widget.bind("<Enter>", lambda e: self.current_page != key and item.configure(fg_color=SIDEBAR_HOVER))
+            widget.bind("<Leave>", lambda e: self.current_page != key and item.configure(fg_color="transparent"))
+        self.nav[key] = item, labels
+
+    def _mood(self, mood):
+        """Il ciuffo accompagna lo stato, che è sempre anche scritto."""
+        self.mascot.configure(image=self.moods[mood])
 
     def _build_queue(self):
         wrap = ctk.CTkFrame(self, fg_color="transparent")
@@ -154,7 +172,7 @@ class App(ctk.CTk, TkinterDnD.DnDWrapper):
         self._btn(tools, "+  Cartella", self.add_folder).pack(side="left", padx=6)
         self.recursive_var = ctk.BooleanVar(value=self.cfg.get("recursive", False))
         ctk.CTkCheckBox(tools, text="Sottocartelle", variable=self.recursive_var, font=F(12),
-                        checkbox_width=18, checkbox_height=18, fg_color=ACCENT, hover_color=ACCENT_HOVER,
+                        checkbox_width=18, checkbox_height=18, fg_color=MARK, hover_color=MARK,
                         text_color=MUTED).pack(side="left", padx=8)
         self._btn(tools, "Svuota", self.clear_files, width=70).pack(side="right")
         self._btn(tools, "Rimuovi", self.remove_selected, width=80).pack(side="right", padx=6)
@@ -183,7 +201,7 @@ class App(ctk.CTk, TkinterDnD.DnDWrapper):
         self.tree.bind("<Double-1>", lambda e: self._open_selected())
 
         self.empty = ctk.CTkFrame(card, fg_color="transparent")
-        ctk.CTkLabel(self.empty, text="⇣", font=F(46), text_color=ACCENT).pack()
+        ctk.CTkLabel(self.empty, text="", image=picture("bird.png", 190)).pack()
         ctk.CTkLabel(self.empty, text="Trascina qui foto o cartelle", font=F(17, "bold"), text_color=TEXT).pack(pady=(4, 2))
         ctk.CTkLabel(self.empty, text="HEIC · JPG · PNG · WEBP · AVIF · TIFF · BMP · GIF",
                      font=F(12), text_color=MUTED).pack()
@@ -222,7 +240,7 @@ class App(ctk.CTk, TkinterDnD.DnDWrapper):
         foot = ctk.CTkFrame(panel, fg_color=SURFACE_2, corner_radius=0)
         foot.grid(row=2, column=0, sticky="ew")
         foot.grid_columnconfigure(0, weight=1)
-        self.progress = ctk.CTkProgressBar(foot, height=6, progress_color=ACCENT, corner_radius=3)
+        self.progress = ctk.CTkProgressBar(foot, height=6, progress_color=MARK, corner_radius=3)
         self.progress.set(0)
         self.progress.grid(row=0, column=0, columnspan=2, sticky="ew", padx=20, pady=(14, 6))
         self.status = ctk.CTkLabel(foot, text="Pronto", font=F(12), text_color=MUTED, anchor="w", justify="left",
@@ -233,13 +251,18 @@ class App(ctk.CTk, TkinterDnD.DnDWrapper):
                                       text_color=TEXT, hover_color=SURFACE, command=self._open_output)
         self.open_btn.grid(row=1, column=1, padx=(0, 20), pady=(0, 14))
         self.open_btn.grid_remove()
+        self.stop_btn = ctk.CTkButton(foot, text="Ferma", width=100, height=28, font=F(12, "bold"),
+                                      fg_color="transparent", border_width=1, border_color=DANGER,
+                                      text_color=DANGER, hover_color=SURFACE, command=self._stop)
+        self.stop_btn.grid(row=1, column=1, padx=(0, 20), pady=(0, 14))
+        self.stop_btn.grid_remove()
 
         self.pages = {
-            "convert": ("Converti e ottimizza", self._page_convert()),
-            "collage": ("Collage", self._page_collage()),
-            "rename": ("Rinomina in blocco", self._page_rename()),
-            "meta": ("Metadati e privacy", self._page_meta()),
-            "psa": ("Carte PSA · AI", self._page_psa()),
+            "convert": ("Prepara", self._page_convert()),
+            "collage": ("Componi", self._page_collage()),
+            "rename": ("Rinomina", self._page_rename()),
+            "meta": ("Privacy", self._page_meta()),
+            "recognize": ("Riconosci", self._page_recognize()),
             "settings": ("Impostazioni", self._page_settings()),
         }
 
@@ -250,15 +273,16 @@ class App(ctk.CTk, TkinterDnD.DnDWrapper):
         title, frame = self.pages[key]
         frame.grid(row=0, column=0, sticky="nsew")
         self.page_title.configure(text=title)
-        for k, b in self.nav.items():
-            active = k == key
-            b.configure(fg_color=ACCENT if active else "transparent",
-                        text_color=("#FFFFFF", "#FFFFFF") if active else TEXT,
-                        hover_color=ACCENT_HOVER if active else SURFACE_2)
+        for k, (item, labels) in self.nav.items():
+            item.configure(fg_color=ACCENT if k == key else "transparent")
+            for label, color in zip(labels, (TEXT, MUTED), strict=False):
+                label.configure(text_color=ON_ACCENT if k == key else color)
         if key == "rename":
             self._refresh_rename_preview()
         if key == "meta":
             self._refresh_meta()
+        if key == "recognize":
+            self._render_recognized()
         self._update_scope()
 
     def report_callback_exception(self, exc, value, tb):
@@ -282,12 +306,27 @@ class App(ctk.CTk, TkinterDnD.DnDWrapper):
         if width:
             kw["width"] = width
         if primary:
-            kw.update(fg_color=ACCENT, hover_color=ACCENT_HOVER, text_color="#FFFFFF")
+            kw.update(fg_color=ACCENT, hover_color=ACCENT_HOVER, text_color=ON_ACCENT, text_color_disabled=MUTED)
         elif danger:
             kw.update(fg_color="transparent", border_width=1, border_color=DANGER, text_color=DANGER, hover_color=SURFACE_2)
         else:
             kw.update(fg_color=SURFACE_2, hover_color=BORDER, text_color=TEXT)
         return ctk.CTkButton(parent, **kw)
+
+    def _ask(self, text):
+        self._mood("ask")
+        answer = messagebox.askyesno(APP_NAME, text)
+        self._mood("idle")
+        return answer
+
+    def _group(self, body, outer):
+        """Gruppo di sezioni da mostrare o nascondere insieme: si passa a _section due volte."""
+        frame = ctk.CTkFrame(body, fg_color="transparent")
+        frame.grid(row=outer._row, column=0, sticky="ew")
+        frame.grid_columnconfigure(0, weight=1)
+        frame._row = 0
+        outer._row += 1
+        return frame
 
     def _page_frame(self):
         outer = ctk.CTkFrame(self.page_host, fg_color="transparent")
@@ -318,7 +357,7 @@ class App(ctk.CTk, TkinterDnD.DnDWrapper):
 
     def _seg(self, parent, values, var, command=None):
         s = ctk.CTkSegmentedButton(parent, values=values, variable=var, font=F(12), height=32,
-                                   selected_color=ACCENT, selected_hover_color=ACCENT_HOVER,
+                                   selected_color=SELECTED, selected_hover_color=SELECTED_HOVER,
                                    unselected_color=SURFACE_2, unselected_hover_color=BORDER,
                                    fg_color=SURFACE_2, text_color=TEXT, command=command)
         return s
@@ -345,7 +384,7 @@ class App(ctk.CTk, TkinterDnD.DnDWrapper):
             if command:
                 command(v)
         ctk.CTkSlider(row, from_=frm, to=to, variable=var, number_of_steps=int(to - frm), command=changed,
-                      button_color=ACCENT, button_hover_color=ACCENT_HOVER, progress_color=ACCENT
+                      button_color=MARK, button_hover_color=MARK, progress_color=MARK
                       ).grid(row=0, column=0, sticky="ew")
         lbl.grid(row=0, column=1, padx=(8, 0))
         row.refresh = lambda: lbl.configure(text=fmt.format(var.get()))
@@ -359,17 +398,9 @@ class App(ctk.CTk, TkinterDnD.DnDWrapper):
 
     def _page_convert(self):
         outer, body, action = self._page_frame()
-        d = core.ConvertOptions()
-        saved = settings.merge(self.cfg["convert"], {
-            "out_format": d.out_format, "quality": d.quality, "resize_mode": d.resize_mode,
-            "resize_value": d.resize_value, "max_kb": 0, "metadata": d.metadata, "watermark": "",
-            "watermark_pos": d.watermark_pos, "watermark_opacity": d.watermark_opacity,
-            "output": d.output, "suffix": "",
-        }, {"out_format": core.OUTPUT_FORMATS, "quality": range(40, 101), "resize_mode": core.RESIZE_MODES,
-            "metadata": core.METADATA_MODES, "watermark_pos": core.WATERMARK_POSITIONS,
-            "watermark_opacity": range(10, 101)})
-        self.cv = {k: ctk.StringVar(value=saved[k]) for k in ("out_format", "resize_mode", "metadata", "watermark",
-                                                              "watermark_pos", "output", "suffix")}
+        saved = recipes.clean(self.cfg["convert"])
+        self.cv = {k: ctk.StringVar(value=saved[k]) for k in ("out_format", "crop", "crop_mode", "resize_mode", "metadata",
+                                                              "watermark", "watermark_pos", "output", "suffix")}
         self.cv.update(quality=ctk.IntVar(value=saved["quality"]),
                        watermark_opacity=ctk.IntVar(value=saved["watermark_opacity"]),
                        resize_value=ctk.StringVar(value=str(saved["resize_value"])),
@@ -378,16 +409,11 @@ class App(ctk.CTk, TkinterDnD.DnDWrapper):
         if self.cv["output"].get() not in ("Stessa cartella", "Sottocartella") and not os.path.isdir(self.cv["output"].get()):
             self.cv["output"].set("Stessa cartella")
 
-        box = self._section(body, outer, "Preset rapidi")
-        self.preset_var = ctk.StringVar(value="")
-        grid = ctk.CTkFrame(box, fg_color="transparent")
-        grid.grid(row=0, column=0, sticky="ew")
-        for i, name in enumerate(PRESETS):
-            b = ctk.CTkButton(grid, text=name, height=30, corner_radius=15, font=F(12), fg_color=SURFACE_2,
-                              hover_color=BORDER, text_color=TEXT, border_width=1, border_color=BORDER,
-                              command=lambda n=name: self._apply_preset(n))
-            b.grid(row=i // 3, column=i % 3, padx=3, pady=3, sticky="ew")
-            grid.grid_columnconfigure(i % 3, weight=1)
+        box = self._section(body, outer, "Ricette")
+        self.recipe_grid = ctk.CTkFrame(box, fg_color="transparent")
+        self.recipe_grid.grid(row=0, column=0, sticky="ew")
+        self.recipe_grid.grid_columnconfigure((0, 1), weight=1, uniform="ricette")
+        self._render_recipes()
 
         box = self._section(body, outer, "Formato di uscita")
         self._seg(box, list(core.OUTPUT_FORMATS), self.cv["out_format"], lambda v: self._sync_convert()).grid(row=0, column=0, sticky="ew")
@@ -398,19 +424,28 @@ class App(ctk.CTk, TkinterDnD.DnDWrapper):
         self.quality_slider = self._slider(self.quality_row, self.cv["quality"], 40, 100)
         self.quality_slider.grid(row=0, column=1, sticky="ew")
 
-        box = self._section(body, outer, "Dimensioni", "«Lato lungo» non ingrandisce mai le foto. Peso vuoto = nessun limite.")
+        box = self._section(body, outer, "Proporzione e dimensioni",
+                            "Le misure in px sono un massimo: le foto più piccole non vengono ingrandite. "
+                            "Peso vuoto = nessun limite.")
         box.grid_columnconfigure(1, weight=0)
         self._option(box, list(core.RESIZE_MODES), self.cv["resize_mode"],
-                     lambda v: self._sync_convert(), width=160).grid(row=0, column=0, sticky="w")
+                     lambda v: self._sync_convert(), width=160).grid(row=1, column=0, sticky="w")
         self.resize_entry = self._entry(box, self.cv["resize_value"], width=90)
-        self.resize_entry.grid(row=0, column=1, sticky="e", padx=(8, 0))
+        self.resize_entry.grid(row=1, column=1, sticky="e", padx=(8, 0))
         self.resize_unit = ctk.CTkLabel(box, text="px", font=F(12), text_color=MUTED, width=20)
-        self.resize_unit.grid(row=0, column=2, padx=(6, 0))
+        self.resize_unit.grid(row=1, column=2, padx=(6, 0))
+        crop = ctk.CTkFrame(box, fg_color="transparent")
+        crop.grid(row=0, column=0, columnspan=3, sticky="ew", pady=(0, 10))
+        crop.grid_columnconfigure(1, weight=1)
+        self._option(crop, list(core.CROPS), self.cv["crop"], lambda v: self._sync_convert(), width=110).grid(row=0, column=0, sticky="w")
+        self.crop_seg = self._seg(crop, list(core.CROP_MODES), self.cv["crop_mode"])
+        self.crop_seg.grid(row=0, column=1, sticky="e", padx=(8, 0))
         row = ctk.CTkFrame(box, fg_color="transparent")
-        row.grid(row=1, column=0, columnspan=3, sticky="ew", pady=(10, 0))
+        row.grid(row=2, column=0, columnspan=3, sticky="ew", pady=(10, 0))
         row.grid_columnconfigure(0, weight=1)
         ctk.CTkLabel(row, text="Peso massimo per file", font=F(12), text_color=TEXT).grid(row=0, column=0, sticky="w")
-        self._entry(row, self.cv["max_kb"], width=90).grid(row=0, column=1)
+        self.weight_entry = self._entry(row, self.cv["max_kb"], width=90)
+        self.weight_entry.grid(row=0, column=1)
         ctk.CTkLabel(row, text="KB", font=F(12), text_color=MUTED, width=20).grid(row=0, column=2, padx=(6, 0))
 
         box = self._section(body, outer, "Metadati")
@@ -421,7 +456,8 @@ class App(ctk.CTk, TkinterDnD.DnDWrapper):
         self._entry(box, self.cv["watermark"]).grid(row=0, column=0, columnspan=2, sticky="ew")
         self._option(box, list(core.WATERMARK_POSITIONS),
                      self.cv["watermark_pos"], width=150).grid(row=1, column=0, sticky="w", pady=(8, 0))
-        self._slider(box, self.cv["watermark_opacity"], 10, 100, "{:.0f}%").grid(row=1, column=1, sticky="ew", padx=(10, 0), pady=(8, 0))
+        self.opacity_slider = self._slider(box, self.cv["watermark_opacity"], 10, 100, "{:.0f}%")
+        self.opacity_slider.grid(row=1, column=1, sticky="ew", padx=(10, 0), pady=(8, 0))
 
         box = self._section(body, outer, "Destinazione")
         box.grid_columnconfigure(1, weight=1)
@@ -432,11 +468,11 @@ class App(ctk.CTk, TkinterDnD.DnDWrapper):
         self._entry(box, self.cv["suffix"], width=80).grid(row=0, column=2, sticky="e")
         self.output_path_label = ctk.CTkLabel(box, text="", font=F(11), text_color=MUTED, anchor="w", wraplength=330, justify="left")
         self.output_path_label.grid(row=1, column=0, columnspan=3, sticky="ew", pady=(4, 0))
-        ctk.CTkCheckBox(box, text="Elimina gli originali dopo la conversione", variable=self.cv["delete_original"],
+        ctk.CTkCheckBox(box, text="Sposta gli originali nel Cestino dopo la conversione", variable=self.cv["delete_original"],
                         font=F(12), text_color=DANGER, fg_color=DANGER, hover_color=DANGER, border_color=DANGER,
                         checkbox_width=18, checkbox_height=18).grid(row=2, column=0, columnspan=3, sticky="w", pady=(10, 0))
 
-        self.convert_btn = self._btn(action, "Converti", self.run_convert, primary=True, height=44)
+        self.convert_btn = self._btn(action, "Prepara", self.run_convert, primary=True, height=44)
         self.convert_btn.grid(row=0, column=0, sticky="ew")
         self._sync_convert()
         return outer
@@ -459,6 +495,8 @@ class App(ctk.CTk, TkinterDnD.DnDWrapper):
         fmt = self.cv["out_format"].get()
         lossy = fmt in ("JPG", "WEBP", "AVIF", "Originale")
         self.quality_row.grid() if lossy else self.quality_row.grid_remove()
+        self.weight_entry.configure(state="normal" if lossy else "disabled", text_color=TEXT if lossy else MUTED)
+        self.crop_seg.configure(state="disabled" if self.cv["crop"].get() == "Originale" else "normal")
         mode = self.cv["resize_mode"].get()
         self.resize_entry.configure(state="disabled" if mode == "Nessuno" else "normal")
         self.resize_unit.configure(text="%" if mode == "Percentuale" else "px")
@@ -466,13 +504,76 @@ class App(ctk.CTk, TkinterDnD.DnDWrapper):
         self.output_path_label.configure(text={"Stessa cartella": "Accanto ai file originali",
                                                "Sottocartella": "In una cartella «convertite» accanto agli originali"}.get(out, out))
 
-    def _apply_preset(self, name):
-        p = PRESETS[name]
-        for k, v in p.items():
-            self.cv[k].set(str(v) if k in ("resize_value", "max_kb") and v else ("" if k == "max_kb" else v))
+    def _render_recipes(self):
+        for widget in self.recipe_grid.winfo_children():
+            widget.destroy()
+
+        def chip(parent, text, command, **more):
+            return ctk.CTkButton(parent, text=text, height=30, corner_radius=15, font=F(12), hover_color=BORDER, text_color=TEXT,
+                                 border_width=1, border_color=BORDER, command=command, **({"fg_color": SURFACE_2} | more))
+
+        own = self.cfg["recipes"] = {n: recipes.clean(v) for n, v in self.cfg["recipes"].items()}
+        cells = [(name, lambda n=name: self._apply_recipe(n, recipes.builtin(n)), False) for name in recipes.BUILTIN]
+        cells += [(name, lambda n=name: self._apply_recipe(n, own[n]), True) for name in own]
+        for i, (name, command, removable) in enumerate(cells):
+            cell = ctk.CTkFrame(self.recipe_grid, fg_color="transparent")
+            cell.grid(row=i // 2, column=i % 2, padx=3, pady=3, sticky="ew")
+            cell.grid_columnconfigure(0, weight=1)
+            chip(cell, name, command, width=60).grid(row=0, column=0, sticky="ew")
+            if removable:
+                chip(cell, "✕", lambda n=name: self._remove_recipe(n), width=30).grid(row=0, column=1, padx=(3, 0))
+        i = len(cells)
+        chip(self.recipe_grid, "+ Salva queste opzioni", self._save_recipe, fg_color="transparent").grid(
+            row=i // 2, column=i % 2, padx=3, pady=3, sticky="ew")
+
+    def _apply_recipe(self, name, values):
+        for k, v in values.items():
+            self.cv[k].set(("" if k == "max_kb" and not v else str(v)) if k in ("resize_value", "max_kb") else v)
+        folder = self.cv["output"].get()
+        lost = folder not in ("Stessa cartella", "Sottocartella") and not os.path.isdir(folder)
+        if lost:
+            self.cv["output"].set("Stessa cartella")
+        self.output_menu.set(self._output_label())
         self.quality_slider.refresh()
+        self.opacity_slider.refresh()
         self._sync_convert()
-        self._set_status(f"Preset «{name}» applicato", MUTED)
+        if lost:
+            self._set_status(f"Ricetta «{name}» applicata, ma la cartella {folder} non c'è più: "
+                             "i file andranno accanto agli originali", DANGER)
+        else:
+            self._set_status(f"Ricetta «{name}» applicata", MUTED)
+
+    def _save_recipe(self):
+        try:
+            self._convert_options()
+        except ValueError as e:
+            self._set_status(f"✕ {e}", DANGER)
+            return
+        typed = ctk.CTkInputDialog(title="Nuova ricetta", text="Nome della ricetta.\nSalva tutte le opzioni di questa pagina, "
+                                   "tranne il Cestino per gli originali.").get_input()
+        if typed is None:
+            return
+        try:
+            name = recipes.check_name(typed)
+        except ValueError as e:
+            self._set_status(f"✕ Ricetta non salvata: {e}", DANGER)
+            return
+        same = next((n for n in self.cfg["recipes"] if n.casefold() == name.casefold()), None)
+        if same and not self._ask(f"La ricetta «{same}» esiste già. Sostituirla?"):
+            return
+        if same:
+            del self.cfg["recipes"][same]
+        self.cfg["recipes"][name] = dict(self.cfg["convert"])
+        saved = self._save_cfg()
+        self._render_recipes()
+        if saved:
+            self._set_status(f"✓ Ricetta «{name}» salvata", SUCCESS)
+
+    def _remove_recipe(self, name):
+        if self._ask(f"Eliminare la ricetta «{name}»?"):
+            del self.cfg["recipes"][name]
+            self._save_cfg()
+            self._render_recipes()
 
     def _positive_int(self, var, label):
         try:
@@ -486,17 +587,18 @@ class App(ctk.CTk, TkinterDnD.DnDWrapper):
     def _convert_options(self):
         resizing = self.cv["resize_mode"].get() != "Nessuno"
         resize_value = self._positive_int(self.cv["resize_value"], "Dimensioni") if resizing else 1920
-        max_kb = self._positive_int(self.cv["max_kb"], "Peso massimo") if self.cv["max_kb"].get().strip() else 0
+        max_kb = 0
+        if self.cv["max_kb"].get().strip() and self.cv["out_format"].get() != "PNG":
+            max_kb = self._positive_int(self.cv["max_kb"], "Peso massimo")
         o = core.ConvertOptions(
             out_format=self.cv["out_format"].get(), quality=int(self.cv["quality"].get()),
+            crop=self.cv["crop"].get(), crop_mode=self.cv["crop_mode"].get(),
             resize_mode=self.cv["resize_mode"].get(), resize_value=resize_value,
             max_kb=max_kb, metadata=self.cv["metadata"].get(),
             watermark=self.cv["watermark"].get(), watermark_pos=self.cv["watermark_pos"].get(),
             watermark_opacity=int(self.cv["watermark_opacity"].get()), output=self.cv["output"].get(),
             suffix=self.cv["suffix"].get(), delete_original=self.cv["delete_original"].get())
-        self.cfg["convert"] = {k: getattr(o, k) for k in ("out_format", "quality", "resize_mode", "resize_value",
-                                                          "max_kb", "metadata", "watermark", "watermark_pos",
-                                                          "watermark_opacity", "output", "suffix")}
+        self.cfg["convert"] = {k: getattr(o, k) for k in recipes.DEFAULTS}
         self._save_cfg()
         return o
 
@@ -509,8 +611,8 @@ class App(ctk.CTk, TkinterDnD.DnDWrapper):
         except ValueError as e:
             self._set_status(f"✕ {e}", DANGER)
             return
-        if opts.delete_original and not messagebox.askyesno(
-                APP_NAME, f"Gli originali di {len(targets)} file verranno eliminati dopo la conversione.\nContinuare?"):
+        if opts.delete_original and not self._ask(
+                f"Dopo la conversione gli originali di {len(targets)} file andranno nel Cestino.\nContinuare?"):
             return
         def done(results, errors):
             ok = {src: r for src, r in results.items() if r}
@@ -526,7 +628,7 @@ class App(ctk.CTk, TkinterDnD.DnDWrapper):
             msg += f" ({'−' if pct >= 0 else '+'}{abs(pct):.0f}%)"
             self._finish(msg, errors)
 
-        self.run_batch("Conversione", targets, lambda p: core.convert_image(p, opts), done)
+        self.run_batch("Preparazione", targets, lambda p: core.convert_image(p, opts), done, workers=WORKERS)
 
     # ------------------------------------------------------------ pagina: collage
 
@@ -535,7 +637,7 @@ class App(ctk.CTk, TkinterDnD.DnDWrapper):
         s = settings.merge(self.cfg["collage"], {
             "mode": "Unico collage", "layout": "Griglia", "columns": "Auto", "fit": "Adatta",
             "spacing": 16, "margin": 16, "bg": "#FFFFFF",
-        }, {"mode": ("Unico collage", "A coppie"), "layout": core.LAYOUTS, "fit": core.FITS,
+        }, {"mode": ("Unico collage", "A coppie", "PDF"), "layout": core.LAYOUTS, "fit": core.FITS,
             "columns": ("Auto", "1", "2", "3", "4", "5", "6"), "spacing": range(101), "margin": range(101)})
         if not re.fullmatch(r"#[0-9a-fA-F]{6}", s["bg"]):
             s["bg"] = "#FFFFFF"
@@ -548,25 +650,40 @@ class App(ctk.CTk, TkinterDnD.DnDWrapper):
             "margin": ctk.IntVar(value=s["margin"]),
             "bg": ctk.StringVar(value=s["bg"]),
         }
-        box = self._section(body, outer, "Modalità",
+        self.pdf = settings.merge(self.cfg["pdf"], {"page": "A4", "margin": 10, "weight": "Medio"},
+                                  {"page": core.PDF_PAGES, "margin": range(41), "weight": core.PDF_WEIGHTS})
+        self.pdf = {k: (ctk.IntVar if k == "margin" else ctk.StringVar)(value=v) for k, v in self.pdf.items()}
+        box = self._section(body, outer, "Che cosa creare",
                             "«A coppie» crea un collage ogni 2 file nell'ordine della lista (es. fronte + retro). "
-                            "Usa ▲ ▼ per riordinare.")
-        self._seg(box, ["Unico collage", "A coppie"], self.cl["mode"]).grid(row=0, column=0, sticky="ew")
+                            "«PDF» mette una foto per pagina. Usa ▲ ▼ per riordinare.")
+        self._seg(box, ["Unico collage", "A coppie", "PDF"], self.cl["mode"], lambda v: self._sync_collage()).grid(row=0, column=0, sticky="ew")
 
-        box = self._section(body, outer, "Disposizione")
+        page = self.pdf_page = self._group(body, outer)
+        box = self._section(page, page, "Pagine del PDF", "Le pagine A4 si girano da sole: verticali o orizzontali come la foto.")
+        self._seg(box, list(core.PDF_PAGES), self.pdf["page"]).grid(row=0, column=0, sticky="ew")
+        row = ctk.CTkFrame(box, fg_color="transparent")
+        row.grid(row=1, column=0, sticky="ew", pady=(8, 0))
+        row.grid_columnconfigure(1, weight=1)
+        ctk.CTkLabel(row, text="Margine", font=F(12), text_color=TEXT).grid(row=0, column=0, padx=(0, 12))
+        self._slider(row, self.pdf["margin"], 0, 40, "{:.0f} mm").grid(row=0, column=1, sticky="ew")
+        box = self._section(page, page, "Peso del PDF")
+        self._seg(box, list(core.PDF_WEIGHTS), self.pdf["weight"]).grid(row=0, column=0, sticky="ew")
+
+        page = self.collage_page = self._group(body, outer)
+        box = self._section(page, page, "Disposizione")
         self._seg(box, list(core.LAYOUTS), self.cl["layout"]).grid(row=0, column=0, columnspan=2, sticky="ew")
         box.grid_columnconfigure(1, weight=1)
         self._labeled(box, 1, "Colonne (griglia)", self._option(box, ["Auto", "1", "2", "3", "4", "5", "6"], self.cl["columns"], width=100))
         self._labeled(box, 2, "Adattamento", self._seg(box, list(core.FITS), self.cl["fit"]))
 
-        box = self._section(body, outer, "Spazi")
+        box = self._section(page, page, "Spazi")
         box.grid_columnconfigure(1, weight=1)
         ctk.CTkLabel(box, text="Spaziatura", font=F(12), text_color=TEXT).grid(row=0, column=0, sticky="w", padx=(0, 12))
         self._slider(box, self.cl["spacing"], 0, 100, "{:.0f}px").grid(row=0, column=1, sticky="ew")
         ctk.CTkLabel(box, text="Margine", font=F(12), text_color=TEXT).grid(row=1, column=0, sticky="w", padx=(0, 12), pady=(8, 0))
         self._slider(box, self.cl["margin"], 0, 100, "{:.0f}px").grid(row=1, column=1, sticky="ew", pady=(8, 0))
 
-        box = self._section(body, outer, "Sfondo")
+        box = self._section(page, page, "Sfondo")
         row = ctk.CTkFrame(box, fg_color="transparent")
         row.grid(row=0, column=0, sticky="w")
         for color in ("#FFFFFF", "#000000", "#1A1D24", "#F3EDE2", "#E5E7EB"):
@@ -578,9 +695,20 @@ class App(ctk.CTk, TkinterDnD.DnDWrapper):
         self.bg_swatch.pack(side="left", padx=10)
 
         action.grid_columnconfigure(1, weight=1)
-        self._btn(action, "Anteprima", self.preview_collage, height=44).grid(row=0, column=0, sticky="ew", padx=(0, 6))
-        self._btn(action, "Crea collage", self.run_collage, primary=True, height=44).grid(row=0, column=1, sticky="ew")
+        self.collage_preview_btn = self._btn(action, "Anteprima", self.preview_collage, height=44)
+        self.collage_preview_btn.grid(row=0, column=0, sticky="ew", padx=(0, 6))
+        self.collage_btn = self._btn(action, "Crea collage", self.run_collage, primary=True, height=44)
+        self.collage_btn.grid(row=0, column=1, sticky="ew")
+        self._sync_collage()
         return outer
+
+    def _sync_collage(self):
+        pdf = self.cl["mode"].get() == "PDF"
+        self.pdf_page.grid() if pdf else self.pdf_page.grid_remove()
+        self.collage_page.grid_remove() if pdf else self.collage_page.grid()
+        self.collage_preview_btn.grid_remove() if pdf else self.collage_preview_btn.grid()
+        self.collage_btn.configure(text="Crea PDF" if pdf else "Crea collage")
+        self.collage_btn.grid(row=0, column=0 if pdf else 1, columnspan=2 if pdf else 1, sticky="ew")
 
     def _set_bg(self, c):
         self.cl["bg"].set(c)
@@ -619,7 +747,45 @@ class App(ctk.CTk, TkinterDnD.DnDWrapper):
             self.events.put(("call", lambda: self._set_status("Anteprima pronta", MUTED)))
         self.preview_pool.submit(self._guard(job))
 
+    def _save_dialog(self, first, stem, ext, types):
+        return filedialog.asksaveasfilename(title="Salva con nome", initialdir=os.path.dirname(first), filetypes=types,
+                                            initialfile=f"{stem}_{datetime.now():%Y%m%d_%H%M%S}{ext}", defaultextension=ext)
+
+    def run_pdf(self):
+        targets = self._targets()
+        if not targets or self._is_busy():
+            return
+        page, margin, weight = (self.pdf[k].get() for k in ("page", "margin", "weight"))
+        self.cfg["collage"] = {k: v.get() for k, v in self.cl.items()}
+        self.cfg["pdf"] = {"page": page, "margin": int(margin), "weight": weight}
+        self._save_cfg()
+        dest = self._save_dialog(targets[0], "foto", ".pdf", [("PDF", "*.pdf")])
+        if not dest:
+            return
+
+        def on_page(number):
+            if self.cancelled.is_set():
+                raise Stopped
+            self.events.put(("progress", ("PDF", number, len(targets))))
+
+        def work(paths):
+            return core.write_new(dest, core.build_pdf(paths, page, int(margin), weight, on_page))
+
+        def done(results, errors):
+            out = next(iter(results.values()), None)
+            if out:
+                self.last_output_dir = os.path.dirname(out)
+                self._finish(f"✓ {os.path.basename(out)} · {len(targets)} pagine · {core.human_size(os.path.getsize(out))}", errors)
+            else:
+                self.skipped = 0
+                self._finish("PDF non creato" if errors else "Fermato: nessun PDF creato", errors)
+
+        self.run_batch("PDF", [targets], work, done, key=lambda _: "PDF", stoppable=True)
+
     def run_collage(self):
+        if self.cl["mode"].get() == "PDF":
+            self.run_pdf()
+            return
         targets = self._targets(minimum=2)
         if not targets or self._is_busy():
             return
@@ -627,11 +793,7 @@ class App(ctk.CTk, TkinterDnD.DnDWrapper):
         paired = self.cl["mode"].get() == "A coppie"
         kw = self._collage_kwargs()
         if not paired:
-            first = groups[0][0]
-            name = f"collage_{datetime.now():%Y%m%d_%H%M%S}.jpg"
-            dest = filedialog.asksaveasfilename(title="Salva collage", initialdir=os.path.dirname(first),
-                                                initialfile=name, defaultextension=".jpg",
-                                                filetypes=[("JPEG", "*.jpg"), ("PNG", "*.png")])
+            dest = self._save_dialog(groups[0][0], "collage", ".jpg", [("JPEG", "*.jpg"), ("PNG", "*.png")])
             if not dest:
                 return
         else:
@@ -651,7 +813,7 @@ class App(ctk.CTk, TkinterDnD.DnDWrapper):
             leftover = " · l'ultimo file è senza coppia" if paired and len(targets) % 2 else ""
             self._finish(f"✓ {len(outs)} collage creati{leftover}", errors)
 
-        self.run_batch("Collage", groups, work, done, key=lambda g: g[0])
+        self.run_batch("Collage", groups, work, done, key=lambda g: g[0], workers=COLLAGE_WORKERS)
 
     def _show_image_window(self, img, title):
         win = ctk.CTkToplevel(self)
@@ -747,15 +909,17 @@ class App(ctk.CTk, TkinterDnD.DnDWrapper):
         make_plan = self._rename_planner(targets)
 
         def done(results, errors):
-            renamed = next(iter(results.values())) or []
-            self._replace_paths(dict(renamed))
-            if renamed:
-                self.undo_stack.append(renamed)
-                self.last_output_dir = os.path.dirname(renamed[0][1])
+            self._after_rename(next(iter(results.values()), None) or [], errors, " · puoi annullare")
             self._refresh_rename_preview()
-            self._finish(f"✓ {len(renamed)} file rinominati · puoi annullare" if renamed else "Nessun nome cambiato", errors)
 
         self.run_batch("Rinomina", [targets], lambda _: core.apply_rename(make_plan()), done, key=lambda _: "Rinomina")
+
+    def _after_rename(self, renamed, errors, how_to_undo):
+        self._replace_paths(dict(renamed))
+        if renamed:
+            self.undo_stack.append(renamed)
+            self.last_output_dir = os.path.dirname(renamed[0][1])
+        self._finish(f"✓ {len(renamed)} file rinominati{how_to_undo}" if renamed else "Nessun nome cambiato", errors)
 
     def undo_rename(self):
         if not self.undo_stack:
@@ -827,10 +991,10 @@ class App(ctk.CTk, TkinterDnD.DnDWrapper):
             return
         mode = "gps" if self.mt["mode"].get() == "Solo GPS" else "all"
         overwrite = self.mt["dest"].get() == "Sovrascrivi"
-        if overwrite and not messagebox.askyesno(
-                APP_NAME, (f"I metadati verranno tolti direttamente da {len(targets)} file, senza copia.\n\n"
-                           "• Foto animate: si perde anche il video allegato.\n"
-                           "• HEIC e AVIF: vengono ricompressi a qualità 95.\n\nContinuare?")):
+        if overwrite and not self._ask(
+                f"I metadati verranno tolti direttamente da {len(targets)} file, senza copia.\n\n"
+                "• Foto animate: si perde anche il video allegato.\n"
+                "• HEIC e AVIF: vengono ricompressi a qualità 95.\n\nContinuare?"):
             return
 
         def work(path):
@@ -848,124 +1012,7 @@ class App(ctk.CTk, TkinterDnD.DnDWrapper):
             self._refresh_meta()
             self._finish(f"✓ Metadati rimossi da {len(outs)} file", errors)
 
-        self.run_batch("Pulizia metadati", targets, work, done)
-
-    # ------------------------------------------------------------ pagina: PSA
-
-    def _page_psa(self):
-        outer, body, action = self._page_frame()
-        self.psa_spacing = ctk.IntVar(value=0)
-        box = self._section(body, outer, "Come funziona",
-                            "L'AI riconosce fronte/retro, nome, numero carta, seriale e voto PSA. "
-                            "Fronte e retro vengono abbinati tramite il seriale, in qualsiasi ordine.")
-        steps = [("1", "Analizza", "Legge le carte (serve la chiave OpenRouter)"),
-                 ("2", "Rinomina", "Nome_Numero_XXX_front / _back"),
-                 ("3", "Collage", "Fronte | retro → Nome_Numero_Seriale.jpg")]
-        for i, (n, t, d) in enumerate(steps):
-            r = ctk.CTkFrame(box, fg_color=SURFACE_2, corner_radius=10)
-            r.grid(row=i, column=0, sticky="ew", pady=3)
-            ctk.CTkLabel(r, text=n, font=F(14, "bold"), text_color=ACCENT, width=30).pack(side="left", padx=(10, 4), pady=10)
-            ctk.CTkLabel(r, text=t, font=F(13, "bold"), text_color=TEXT).pack(side="left")
-            ctk.CTkLabel(r, text=d, font=F(11), text_color=MUTED).pack(side="left", padx=8)
-
-        box = self._section(body, outer, "Collage PSA")
-        box.grid_columnconfigure(1, weight=1)
-        ctk.CTkLabel(box, text="Spaziatura", font=F(12), text_color=TEXT).grid(row=0, column=0, padx=(0, 12))
-        self._slider(box, self.psa_spacing, 0, 60, "{:.0f}px").grid(row=0, column=1, sticky="ew")
-
-        box = self._section(body, outer, "Risultati analisi")
-        self.psa_box = ctk.CTkTextbox(box, height=230, font=ctk.CTkFont(family="Consolas", size=11),
-                                      fg_color=SURFACE_2, text_color=TEXT, corner_radius=8, wrap="none")
-        self.psa_box.grid(row=0, column=0, sticky="ew")
-        self.psa_box.insert("end", "Nessuna analisi eseguita.")
-        self.psa_box.configure(state="disabled")
-
-        action.grid_columnconfigure((0, 1, 2), weight=1)
-        self._btn(action, "1 · Analizza", lambda: self.run_psa("analyze"), height=44).grid(row=0, column=0, sticky="ew", padx=(0, 4))
-        self._btn(action, "2 · Rinomina", lambda: self.run_psa("rename"), height=44).grid(row=0, column=1, sticky="ew", padx=4)
-        self._btn(action, "3 · Collage", lambda: self.run_psa("collage"), primary=True, height=44).grid(row=0, column=2, sticky="ew", padx=(4, 0))
-        return outer
-
-    def _render_psa(self):
-        self.psa_box.configure(state="normal")
-        self.psa_box.delete("1.0", "end")
-        merged = {}
-        for card in ai.group_cards({p: r for p, r in self.psa_results.items() if p in self.files}):
-            for side in ("front", "back"):
-                if card[side]:
-                    merged[card[side]] = dict(card["info"], side=side)
-        for path in self.files:
-            r = merged.get(path)
-            if not r:
-                continue
-            self.psa_box.insert("end", f"{os.path.basename(path)[:34]}\n")
-            self.psa_box.insert("end", f"  {r['side']:<5} {r['name'] or '?'} #{r['number'] or '?'} "
-                                       f"· cert {r['serial'] or '?'} · PSA {r['grade'] or '?'}\n")
-        self.psa_box.configure(state="disabled")
-
-    def run_psa(self, step):
-        targets = self._targets()
-        if not targets or self._is_busy():
-            return
-        key, model = self.cfg.get("api_key"), self.cfg.get("model")
-        if not key:
-            messagebox.showwarning(APP_NAME, "Inserisci la chiave API OpenRouter in Impostazioni.")
-            self.show_page("settings")
-            return
-        missing = [p for p in targets if p not in self.psa_results]
-
-        def after_analysis(results, errors):
-            self.psa_results.update({p: r for p, r in results.items() if r})
-            self._render_psa()
-            if step == "analyze" or not any(p in self.psa_results for p in targets):
-                self._finish(f"✓ {len(results) - len(errors)} carte analizzate", errors)
-                return
-            ready = {p: self.psa_results[p] for p in targets if p in self.psa_results}
-            (self._psa_rename if step == "rename" else self._psa_collage)(ready, errors)
-
-        if missing:
-            self.run_batch("Analisi AI", missing, lambda p: ai.analyze_card(p, key, model), after_analysis, workers=4)
-        else:
-            after_analysis({}, [])
-
-    def _psa_rename(self, ready, prev_errors):
-        try:
-            done = core.apply_rename(ai.plan_card_rename(ai.group_cards(ready)))
-        except OSError as e:
-            self._finish("Rinomina non riuscita", prev_errors + [str(e)])
-            return
-        self._replace_paths(dict(done))
-        if done:
-            self.undo_stack.append(done)
-            self.last_output_dir = os.path.dirname(done[0][1])
-        self._render_psa()
-        self._finish(f"✓ {len(done)} file rinominati (annullabile da «Rinomina»)", prev_errors)
-
-    def _psa_collage(self, ready, prev_errors):
-        groups = ai.group_cards(ready)
-        cards = [c for c in groups if c["front"] and c["back"]]
-        unpaired = len(groups) - len(cards)
-        if not cards:
-            self._finish("Nessuna coppia fronte/retro trovata", prev_errors)
-            return
-        spacing = int(self.psa_spacing.get())
-
-        def work(card):
-            img = core.build_collage([card["front"], card["back"]], layout="Orizzontale", spacing=spacing,
-                                     margin=spacing, bg="#FFFFFF", fit="Adatta", max_cell=3000)
-            path = os.path.join(os.path.dirname(card["front"]), ai.collage_name(card["info"]))
-            return core.save_image(img, path, quality=95)
-
-        def done(results, errors):
-            outs = [r for r in results.values() if r]
-            if outs:
-                self.last_output_dir = os.path.dirname(outs[0])
-            msg = f"✓ {len(outs)} collage PSA creati"
-            if unpaired:
-                msg += f" · {unpaired} file senza coppia"
-            self._finish(msg, prev_errors + errors)
-
-        self.run_batch("Collage PSA", cards, work, done, key=lambda c: c["front"])
+        self.run_batch("Pulizia metadati", targets, work, done, workers=WORKERS)
 
     # ------------------------------------------------------------ pagina: impostazioni
 
@@ -973,8 +1020,8 @@ class App(ctk.CTk, TkinterDnD.DnDWrapper):
         outer, body, action = self._page_frame()
         self.st_key = ctk.StringVar(value=self.cfg.get("api_key", ""))
         self.st_model = ctk.StringVar(value=self.cfg["model"])
-        box = self._section(body, outer, "OpenRouter (Carte PSA)",
-                            "La chiave è salvata solo su questo PC, cifrata per il tuo utente Windows, in\n%APPDATA%\\PhotoSuite\\settings.json")
+        box = self._section(body, outer, "OpenRouter (per Riconosci)",
+                            "La chiave è salvata solo su questo PC, cifrata per il tuo utente Windows, in\n%APPDATA%\\Pixakeet\\settings.json")
         box.grid_columnconfigure(0, weight=1)
         self.key_entry = self._entry(box, self.st_key)
         self.key_entry.configure(show="•")
@@ -983,6 +1030,10 @@ class App(ctk.CTk, TkinterDnD.DnDWrapper):
         ctk.CTkLabel(box, text="Modello", font=F(12), text_color=TEXT, anchor="w").grid(row=1, column=0, sticky="w", pady=(10, 4))
         self._entry(box, self.st_model).grid(row=2, column=0, columnspan=2, sticky="ew")
         self._btn(box, "Verifica chiave", self._test_key).grid(row=3, column=0, sticky="w", pady=(10, 0))
+
+        box = self._section(body, outer, "Analisi salvate", "I dati letti dall'AI restano su questo PC, in chiaro, "
+                            "per non inviare e pagare due volte la stessa foto.")
+        self._btn(box, "Dimentica le analisi salvate", self._forget).grid(row=0, column=0, sticky="w")
 
         box = self._section(body, outer, "Scorciatoie")
         tips = ("Trascina file o cartelle nella finestra\nCtrl+O  aggiungi file\nCtrl+A  seleziona tutto\n"
@@ -995,6 +1046,18 @@ class App(ctk.CTk, TkinterDnD.DnDWrapper):
 
         self._btn(action, "Salva impostazioni", self._save_settings, primary=True, height=44).grid(row=0, column=0, sticky="ew")
         return outer
+
+    def _forget(self):
+        if self._is_busy() or not self._ask("Dimenticare tutti i dati letti dall'AI, correzioni comprese?\n"
+                                            "Le foto e i loro nomi non cambiano."):
+            return
+        try:
+            count = self.memory.clear()
+        except OSError as e:
+            self._set_status(f"✕ Analisi non eliminate: {e}", DANGER)
+            return
+        self.results.clear()
+        self._set_status(f"✓ Dimenticate {count} foto", SUCCESS)
 
     def _toggle_key(self):
         self.key_entry.configure(show="" if self.key_entry.cget("show") else "•")
@@ -1142,8 +1205,8 @@ class App(ctk.CTk, TkinterDnD.DnDWrapper):
             return
         selected = {mapping.get(p, p) for p in self.tree.selection()}
         thumbs = {mapping.get(p, p): t for p, t in self.thumbs.items()}
-        moved = {new: self.psa_results.pop(old) for old, new in mapping.items() if old in self.psa_results}
-        self.psa_results.update(moved)
+        for known in (self.results, self.digests):
+            known.update({new: known.pop(old) for old, new in mapping.items() if old in known})
         self.files = list(dict.fromkeys(mapping.get(p, p) for p in self.files))
         self.info = {mapping.get(p, p): i for p, i in self.info.items()}
         self.thumbs = thumbs
@@ -1184,10 +1247,9 @@ class App(ctk.CTk, TkinterDnD.DnDWrapper):
         else:
             text = f"Le azioni si applicano a tutti i {n} file (seleziona per limitarle)"
         self.scope_label.configure(text=text)
-        label = {"convert": "Converti"}.get(getattr(self, "current_page", ""), None)
-        if label and hasattr(self, "convert_btn"):
+        if hasattr(self, "convert_btn"):
             count = s or n
-            self.convert_btn.configure(text=f"Converti {count} file" if count else "Converti")
+            self.convert_btn.configure(text=f"Prepara {count} file" if count else "Prepara")
 
     def _targets(self, minimum=1, quiet=False):
         sel = set(self.tree.selection())
@@ -1262,14 +1324,18 @@ class App(ctk.CTk, TkinterDnD.DnDWrapper):
             self._set_status("Attendi la fine dell'operazione in corso", DANGER)
         return self.busy
 
-    def run_batch(self, title, items, work, done, key=lambda x: x, workers=2):
+    def run_batch(self, title, items, work, done, key=lambda x: x, workers=1, stoppable=None):
         if self._is_busy():
             return
         self.busy = True
+        self.cancelled.clear()
         self.last_output_dir = None
         self.open_btn.grid_remove()
         self.progress.set(0)
         total = len(items)
+        if total > 1 if stoppable is None else stoppable:
+            self.stop_btn.configure(state="normal", text="Ferma")
+            self.stop_btn.grid()
         self._set_status(f"{title}: 0 / {total}", MUTED)
 
         def runner():
@@ -1283,6 +1349,8 @@ class App(ctk.CTk, TkinterDnD.DnDWrapper):
                 k = key(item)
                 try:
                     res = work(item)
+                except Stopped:
+                    return
                 except Exception as e:
                     res = None
                     with lock:
@@ -1295,9 +1363,13 @@ class App(ctk.CTk, TkinterDnD.DnDWrapper):
 
             with ThreadPoolExecutor(max_workers=workers) as ex:
                 list(ex.map(one, items))
-            self.events.put(("done", (done, results, errors)))
+            self.events.put(("done", (done, results, errors, total - count[0])))
 
         threading.Thread(target=runner, daemon=True).start()
+
+    def _stop(self):
+        self.cancelled.set()
+        self.stop_btn.configure(state="disabled", text="Mi fermo…")
 
     def _pump_events(self):
         thumbs_changed = False
@@ -1324,14 +1396,17 @@ class App(ctk.CTk, TkinterDnD.DnDWrapper):
             self.progress.set(count / total)
             self._set_status(f"{title}: {count} / {total}", MUTED)
         elif kind == "done":
-            done, results, errors = data
+            done, results, errors, self.skipped = data
             self.busy = False
+            self.stop_btn.grid_remove()
             done(results, errors)
         elif kind == "call":
             data()
 
     def _finish(self, msg, errors):
         self.progress.set(1)
+        if self.skipped:
+            msg += f"\nFermato: {self.skipped} non elaborati"
         if errors:
             msg += f"\n⚠ {len(errors)} avvisi"
             self._set_status(msg, DANGER)
@@ -1344,6 +1419,7 @@ class App(ctk.CTk, TkinterDnD.DnDWrapper):
 
     def _set_status(self, text, color=MUTED):
         self.status.configure(text=text, text_color=color)
+        self._mood("error" if color == DANGER else "work" if self.busy else "idle")
 
     # ------------------------------------------------------------ tema
 
@@ -1357,7 +1433,7 @@ class App(ctk.CTk, TkinterDnD.DnDWrapper):
     def _style_tree(self):
         dark = ctk.get_appearance_mode() == "Dark"
         i = 1 if dark else 0
-        bg, fg, head, sel = SURFACE[i], TEXT[i], SURFACE[i], ("#DCE0FF", "#2E3566")[i]
+        bg, fg, head, sel = SURFACE[i], TEXT[i], SURFACE[i], ROW_SELECTED[i]
         style = ttk.Style(self)
         style.theme_use("clam")
         style.configure("Suite.Treeview", background=bg, fieldbackground=bg, foreground=fg, rowheight=42,
@@ -1373,6 +1449,10 @@ class App(ctk.CTk, TkinterDnD.DnDWrapper):
                 APP_NAME, "C'è un'operazione in corso.\nInterromperla e chiudere? I file già elaborati restano."):
             return
         self.cancelled.set()
+        try:
+            self.memory.save()  # analisi già pagate di una lettura interrotta
+        except OSError:
+            pass
         self.pool.shutdown(wait=False, cancel_futures=True)
         self.preview_pool.shutdown(wait=False, cancel_futures=True)
         self.destroy()

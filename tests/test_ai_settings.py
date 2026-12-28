@@ -4,7 +4,7 @@ import pytest
 import requests
 from PIL import Image
 
-from photo_suite import ai, dpapi, settings
+from pixakeet import ai, dpapi, settings
 
 
 class Reply:
@@ -52,14 +52,14 @@ def test_parse_card_rejects_garbage(text):
 def test_malformed_replies_become_readable_errors(photo, monkeypatch, body):
     monkeypatch.setattr(requests, "request", lambda *a, **k: Reply(body=body))
     with pytest.raises(ai.AIError):
-        ai.analyze_card(photo, "k", "m")
+        ai.analyze(photo, "k", "m")
 
 
 def test_temporary_errors_are_retried(photo, monkeypatch):
     good = Reply(body={"choices": [{"message": {"content": json.dumps(card("front"))}}]})
     replies = [Reply(429), Reply(503), good]
     monkeypatch.setattr(requests, "request", lambda *a, **k: replies.pop(0))
-    assert ai.analyze_card(photo, "k", "m")["name"] == "Pikachu"
+    assert ai.analyze(photo, "k", "m")["name"] == "Pikachu"
 
 
 def test_auth_errors_are_not_retried(monkeypatch):
@@ -111,6 +111,7 @@ def test_front_lookup_refuses_ambiguous_matches(tmp_path):
 def store(tmp_path, monkeypatch):
     monkeypatch.setattr(settings, "DIR", str(tmp_path))
     monkeypatch.setattr(settings, "PATH", str(tmp_path / "settings.json"))
+    monkeypatch.setattr(settings, "OLD_PATH", str(tmp_path / "PhotoSuite.json"))
     monkeypatch.delenv("OPENROUTER_API_KEY", raising=False)
     return tmp_path / "settings.json"
 
@@ -125,6 +126,22 @@ def test_key_is_encrypted_on_disk(store):
 def test_plain_key_from_version_1_0_is_still_read(store):
     store.write_text(json.dumps({"api_key": "sk-vecchia"}), encoding="utf-8")
     assert settings.load()["api_key"] == "sk-vecchia"
+
+
+def test_settings_of_photo_suite_are_taken_over_and_left_alone(store, tmp_path):
+    settings.save({**settings.DEFAULTS, "api_key": "sk-vecchia", "appearance": "light", "convert": {"quality": 71}})
+    old = store.rename(tmp_path / "PhotoSuite.json")
+    before = old.read_bytes()
+    data = settings.load()
+    assert (data["api_key"], data["appearance"], data["convert"]) == ("sk-vecchia", "light", {"quality": 71})
+    settings.save(data | {"api_key": "sk-nuova"})
+    assert settings.load()["api_key"] == "sk-nuova" and old.read_bytes() == before
+
+
+def test_damaged_new_settings_do_not_bring_back_the_old_ones(store, tmp_path):
+    (tmp_path / "PhotoSuite.json").write_text('{"appearance": "light"}', encoding="utf-8")
+    store.write_text("{rotto", encoding="utf-8")
+    assert settings.load() == settings.DEFAULTS
 
 
 def test_environment_key_is_not_written(store, monkeypatch):

@@ -2,6 +2,7 @@
 testpaths = ["tests"]
 pythonpath = ["."]
 addopts = "-q"
+markers = ["real_trash: usa il Cestino vero e poi toglie i propri file"]
 
 [tool.ruff]
 line-length = 150

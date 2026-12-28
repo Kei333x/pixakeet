@@ -1,12 +1,13 @@
 """Prove sulla finestra vera, tenuta nascosta. Si saltano dove non c'è uno schermo."""
 import os
+import threading
 import time
 import tkinter
 
 import pytest
 from PIL import Image
 
-from photo_suite import ai, settings, ui
+from pixakeet import ai, core, recipes, recognize, settings, ui
 
 
 @pytest.fixture(scope="module")
@@ -15,6 +16,7 @@ def window(tmp_path_factory):
     folder = tmp_path_factory.mktemp("cfg")
     patch.setattr(settings, "DIR", str(folder))
     patch.setattr(settings, "PATH", str(folder / "settings.json"))
+    patch.setattr(settings, "OLD_PATH", str(folder / "vecchie.json"))
     patch.delenv("OPENROUTER_API_KEY", raising=False)
     try:
         app = ui.App()
@@ -33,10 +35,13 @@ def app(window, monkeypatch):
     monkeypatch.setattr(ui.messagebox, "showwarning", lambda *a, **k: None)
     monkeypatch.setattr(ui.messagebox, "showerror", lambda *a, **k: None)
     window.clear_files()
-    window.psa_results.clear()
+    window.results.clear()
+    window.digests.clear()
+    window.memory.clear()
+    window.cfg["recipes"].clear()
     window.undo_stack.clear()
     window.cfg["api_key"] = ""
-    for key, value in (("out_format", "JPG"), ("resize_mode", "Nessuno"), ("max_kb", ""), ("output", "Stessa cartella")):
+    for key, value in (("out_format", "JPG"), ("resize_mode", "Nessuno"), ("max_kb", ""), ("crop", "Originale"), ("output", "Stessa cartella")):
         window.cv[key].set(value)
     window.cv["delete_original"].set(False)
     return window
@@ -117,13 +122,13 @@ def test_invalid_number_stops_the_conversion(app, tmp_path):
 
 def test_shifting_rename_keeps_all_rows_and_undoes(app, tmp_path):
     files = load(app, tmp_path, "img_1.jpg", "img_2.jpg", "img_3.jpg")
-    app.psa_results.update({f: {"serial": str(i)} for i, f in enumerate(files)})
+    app.results.update({f: {"psa": {"serial": str(i)}} for i, f in enumerate(files)})
     app.rn["pattern"].set("img_{n}")
     app.rn["start"].set("2")
     app.run_rename()
     wait(app, lambda: not app.busy)
     assert [os.path.basename(f) for f in app.files] == ["img_2.jpg", "img_3.jpg", "img_4.jpg"]
-    assert [app.psa_results[f]["serial"] for f in app.files] == ["0", "1", "2"]
+    assert [app.results[f]["psa"]["serial"] for f in app.files] == ["0", "1", "2"]
     assert list(app.tree.get_children()) == app.files
     app.undo_rename()
     assert app.files == files and sorted(os.listdir(tmp_path)) == ["img_1.jpg", "img_2.jpg", "img_3.jpg"]
@@ -191,18 +196,153 @@ def test_pairs_mode_with_two_files_does_not_ask_where_to_save(app, tmp_path):
     assert "senza coppia" in status(app)
 
 
-def test_psa_flow(app, tmp_path, monkeypatch):
+@pytest.fixture
+def psa(app, tmp_path, monkeypatch):
+    """Due foto della stessa carta, con un nome letto male. Restituisce le chiamate fatte all'AI."""
     load(app, tmp_path, "1.jpg", "2.jpg")
     app.cfg["api_key"] = "k"
-    sides = {"1.jpg": "back", "2.jpg": "front"}
-    monkeypatch.setattr(ai, "analyze_card", lambda p, k, m: {
-        "side": sides[os.path.basename(p)], "name": "Mew" if sides[os.path.basename(p)] == "front" else None,
-        "number": "151", "serial": "12345678", "grade": "10"})
-    app.run_psa("rename")
+    app.rc["kind"].set(recognize.PSA.label)
+    app._sync_recognize()
+    calls = []
+
+    def analyze(path, key, model, prompt, parse):
+        calls.append(os.path.basename(path))
+        back = os.path.basename(path) == "1.jpg"
+        return {"side": "back" if back else "front", "name": None if back else "Mev", "number": "151", "serial": "12345678", "grade": "10"}
+    monkeypatch.setattr(ai, "analyze", analyze)
+    return calls
+
+
+def test_ai_names_wait_for_a_confirmation(app, tmp_path, psa):
+    app.run_recognize("rename")
+    wait(app, lambda: app.review)
+    review = app.review
+    assert sorted(os.listdir(tmp_path)) == ["1.jpg", "2.jpg"]
+    review.tree.selection_set(str(tmp_path / "1.jpg"))
+    wait(app, lambda: review.current == str(tmp_path / "1.jpg"))
+    review.vars["name"].set("Mew")
+    review.confirm()
     wait(app, lambda: not app.busy)
     assert sorted(os.listdir(tmp_path)) == ["Mew_151_678_back.jpg", "Mew_151_678_front.jpg"]
-    app.run_psa("collage")
+    app.run_recognize("collage")
     wait(app, lambda: (tmp_path / "Mew_151_12345678.jpg").exists() and not app.busy)
+    assert sorted(psa) == ["1.jpg", "2.jpg"]
+    app.undo_rename()
+    assert {"1.jpg", "2.jpg"} <= set(os.listdir(tmp_path))
+
+
+def test_cancelled_review_changes_nothing(app, tmp_path, psa):
+    app.run_recognize("rename")
+    wait(app, lambda: app.review)
+    app.review.close()
+    assert app.review is None and sorted(os.listdir(tmp_path)) == ["1.jpg", "2.jpg"]
+
+
+def test_corrections_are_remembered_after_a_restart(app, tmp_path, psa):
+    app.run_recognize("rename")
+    wait(app, lambda: app.review)
+    app.review.tree.selection_set(str(tmp_path / "2.jpg"))
+    wait(app, lambda: app.review.current == str(tmp_path / "2.jpg"))
+    app.review.vars["name"].set("Mew")
+    app.review.confirm(rename=False)
+    assert sorted(os.listdir(tmp_path)) == ["1.jpg", "2.jpg"]
+    app.results.clear()
+    app.memory = recognize.Memory(app.memory.path)
+    app.cfg["api_key"] = ""
+    app.run_recognize("analyze")
+    wait(app, lambda: not app.busy)
+    assert app.results[str(tmp_path / "2.jpg")]["psa"]["name"] == "Mew" and len(psa) == 2
+
+
+def test_excluded_file_is_not_renamed(app, tmp_path, psa):
+    app.run_recognize("rename")
+    wait(app, lambda: app.review)
+    app.review.tree.selection_set(str(tmp_path / "1.jpg"))
+    wait(app, lambda: app.review.current == str(tmp_path / "1.jpg"))
+    app.review.include.set(False)
+    app.review._toggle_skip()
+    app.review.confirm()
+    wait(app, lambda: not app.busy)
+    assert sorted(os.listdir(tmp_path)) == ["1.jpg", "Mev_151_678_front.jpg"]
+
+
+def test_custom_kind_needs_its_fields(app, tmp_path):
+    load(app, tmp_path, "a.jpg")
+    app.rc["kind"].set(recognize.CUSTOM_LABEL)
+    app._sync_recognize()
+    app.run_recognize("rename")
+    assert status(app).startswith("✕") and not app.busy
+    app.rc["kind"].set(recognize.RECEIPT.label)
+    app._sync_recognize()
+    assert app.rc["pattern"].get() == recognize.RECEIPT.pattern
+
+
+def test_stop_keeps_what_is_done_and_the_next_run_works(app, tmp_path, monkeypatch):
+    load(app, tmp_path, *[f"{i:02}.png" for i in range(12)])
+    started, go = threading.Event(), threading.Event()
+    real = core.convert_image
+    monkeypatch.setattr(core, "convert_image", lambda p, o: (started.set(), go.wait(10), real(p, o))[2])
+    app.run_convert()
+    wait(app, lambda: started.is_set() and app.stop_btn.winfo_manager())
+    app._stop()
+    go.set()
+    wait(app, lambda: not app.busy)
+    done = [n for n in os.listdir(tmp_path) if n.endswith(".jpg")]
+    assert 0 < len(done) <= ui.WORKERS and f"Fermato: {12 - len(done)}" in status(app)
+    assert not app.stop_btn.winfo_manager()
+    app.run_convert()
+    wait(app, lambda: not app.busy)
+    assert "Fermato" not in status(app)
+
+
+def test_pdf(app, tmp_path, monkeypatch):
+    load(app, tmp_path, "a.jpg", "b.jpg")
+    monkeypatch.setattr(ui.filedialog, "asksaveasfilename", lambda **k: str(tmp_path / "x.pdf"))
+    app.cl["mode"].set("PDF")
+    app._sync_collage()
+    app.run_collage()
+    wait(app, lambda: not app.busy)
+    app.cl["mode"].set("Unico collage")
+    app._sync_collage()
+    assert (tmp_path / "x.pdf").read_bytes().startswith(b"%PDF") and "2 pagine" in status(app)
+
+
+def test_stopped_pdf_leaves_no_file(app, tmp_path, monkeypatch):
+    load(app, tmp_path, "a.jpg", "b.jpg")
+    monkeypatch.setattr(ui.filedialog, "asksaveasfilename", lambda **k: str(tmp_path / "x.pdf"))
+    real = core.build_pdf
+    monkeypatch.setattr(core, "build_pdf", lambda *a: (app.cancelled.wait(10), real(*a))[1])
+    app.run_pdf()
+    app._stop()
+    wait(app, lambda: not app.busy)
+    assert not (tmp_path / "x.pdf").exists() and "nessun PDF" in status(app)
+
+
+def test_personal_recipe_round_trip(app, monkeypatch):
+    monkeypatch.setattr(ui.ctk, "CTkInputDialog", lambda **k: type("D", (), {"get_input": lambda self: " Per il blog "})())
+    app.cv["crop"].set("16:9")
+    app.cv["watermark"].set("© io")
+    app._save_recipe()
+    assert settings.load()["recipes"]["Per il blog"]["crop"] == "16:9"
+    app._apply_recipe("Annuncio", recipes.builtin("Annuncio"))
+    assert app.cv["crop"].get() == "Originale" and app.cv["watermark"].get() == "© io"
+    app.cv["watermark"].set("")
+    app._apply_recipe("Per il blog", app.cfg["recipes"]["Per il blog"])
+    assert app.cv["crop"].get() == "16:9" and app.cv["watermark"].get() == "© io"
+    app.cv["watermark"].set("")
+    app._remove_recipe("Per il blog")
+    assert settings.load()["recipes"] == {}
+
+
+def test_png_ignores_the_weight_field(app, tmp_path):
+    load(app, tmp_path, "a.jpg")
+    app.cv["out_format"].set("PNG")
+    app.cv["max_kb"].set("abc")
+    app._sync_convert()
+    assert app.weight_entry.cget("state") == "disabled"
+    app.run_convert()
+    wait(app, lambda: not app.busy)
+    assert (tmp_path / "a.png").exists()
 
 
 def test_strip_overwrite(app, tmp_path):

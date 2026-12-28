@@ -1,11 +1,16 @@
+import contextlib
+import glob
 import os
+import re
+import sys
 import threading
+import uuid
 
 import pytest
 from PIL import Image, ImageCms, PngImagePlugin
 
-from photo_suite import core
-from photo_suite.core import ConvertOptions
+from pixakeet import core, trash
+from pixakeet.core import ConvertOptions
 
 GPS = {1: "N", 2: (45.0, 1.0, 2.0), 3: "E", 4: (9.0, 1.0, 2.0)}
 
@@ -50,6 +55,83 @@ def test_delete_original_replaces_in_place(tmp_path):
     assert out == src
     assert os.listdir(tmp_path) == ["a.jpg"]
     assert core.image_info(src)["size"] == (100, 50)
+
+
+def test_delete_original_sends_it_to_the_trash(tmp_path, fake_trash):
+    same, other = make(tmp_path / "a.jpg"), make(tmp_path / "b.png", "PNG")
+    for src in (same, other):
+        assert core.convert_image(src, ConvertOptions(delete_original=True)).note == ""
+    assert fake_trash == [same, other]
+    assert sorted(os.listdir(tmp_path)) == ["a.jpg", "b.jpg"]
+
+
+def test_without_a_trash_the_original_stays(tmp_path, monkeypatch):
+    src = make(tmp_path / "a.jpg")
+    before = open(src, "rb").read()
+    monkeypatch.setattr(trash, "send", lambda p: (_ for _ in ()).throw(trash.TrashError("questa unità non ha il Cestino")))
+    result = core.convert_image(src, ConvertOptions(delete_original=True))
+    assert "Cestino" in result.note and result.path == str(tmp_path / "a_1.jpg")
+    assert open(src, "rb").read() == before
+
+
+@pytest.mark.real_trash
+@pytest.mark.skipif(sys.platform != "win32", reason="il Cestino esiste solo su Windows")
+def test_real_trash_keeps_the_file_recoverable(tmp_path):
+    src = str(tmp_path / f"prova_{uuid.uuid4().hex} è.jpg")
+    make(src)
+    if trash.why_unavailable(src):
+        pytest.skip(trash.why_unavailable(src))
+    data = open(src, "rb").read()
+    with open(src, "rb"), pytest.raises(trash.TrashError):
+        trash.send(src)
+    assert os.path.exists(src)
+    trash.send(src)
+    assert not os.path.exists(src)
+    found = []
+    for record in glob.glob(os.path.splitdrive(src)[0] + "/$Recycle.Bin/*/$I*.jpg"):
+        with contextlib.suppress(OSError):
+            if os.path.basename(src).encode("utf-16-le") in open(record, "rb").read():
+                found.append(record)
+    assert len(found) == 1
+    content = os.path.join(os.path.dirname(found[0]), "$R" + os.path.basename(found[0])[2:])
+    assert open(content, "rb").read() == data
+    os.remove(content)
+    os.remove(found[0])
+
+
+def test_trash_refuses_a_network_drive():
+    if sys.platform == "win32":
+        assert trash.why_unavailable(r"\\localhost\nessuna\a.jpg")
+
+
+@pytest.mark.parametrize("mode", ["Lato lungo", "Larghezza", "Altezza"])
+def test_pixel_sizes_never_enlarge(tmp_path, mode):
+    out = core.convert_image(make(tmp_path / "a.jpg"), ConvertOptions(resize_mode=mode, resize_value=1080)).path
+    assert core.image_info(out)["size"] == (80, 40)
+
+
+@pytest.mark.parametrize("fmt", ["JPG", "PNG"])
+@pytest.mark.parametrize("mode", ["RGB", "RGBA", "L", "LA", "P", "1", "CMYK", "I;16"])
+@pytest.mark.parametrize("how", core.CROP_MODES)
+def test_crop_gives_the_exact_ratio(tmp_path, fmt, mode, how):
+    src = str(tmp_path / "in.tif")
+    Image.new(mode, (301, 200), 0).save(src, "TIFF")
+    for name, ratio in core.CROPS.items():
+        out = core.convert_image(src, ConvertOptions(out_format=fmt, crop=name, crop_mode=how)).path
+        w, h = core.image_info(out)["size"]
+        assert abs(w - h * ratio) <= 1 or abs(h - w / ratio) <= 1 if ratio else (w, h) == (301, 200)
+
+
+def test_crop_follows_the_visible_orientation_and_keeps_the_centre(tmp_path):
+    img = Image.new("RGB", (400, 200), "red")
+    img.paste("blue", (150, 50, 250, 150))
+    img.save(tmp_path / "a.png", exif=make_exif())
+    cut = core.convert_image(str(tmp_path / "a.png"), ConvertOptions(out_format="PNG", crop="1:1")).path
+    padded = core.convert_image(str(tmp_path / "a.png"), ConvertOptions(out_format="PNG", crop="1:1", crop_mode="Aggiungi bordi")).path
+    with Image.open(cut) as a, Image.open(padded) as b:
+        assert a.size == (200, 200) and b.size == (400, 400)
+        assert a.getpixel((100, 100)) == b.getpixel((200, 200)) == (0, 0, 255)
+        assert b.getpixel((5, 200)) == (255, 255, 255)
 
 
 def test_parallel_conversions_never_share_an_output(tmp_path):
@@ -137,7 +219,7 @@ def test_low_quality_with_unreachable_limit_does_not_crash(tmp_path):
 
 def test_oversized_resize_is_refused(tmp_path):
     with pytest.raises(ValueError, match="troppo grandi"):
-        core.convert_image(make(tmp_path / "a.jpg"), ConvertOptions(resize_mode="Larghezza", resize_value=900_000))
+        core.convert_image(make(tmp_path / "a.jpg"), ConvertOptions(resize_mode="Percentuale", resize_value=900_000))
 
 
 def test_suffix_cannot_leave_the_output_folder(tmp_path):
@@ -451,7 +533,7 @@ def test_locked_original_still_reports_the_conversion(tmp_path):
     src = make(tmp_path / "a.png", "PNG")
     with open(src, "rb"):
         result = core.convert_image(src, ConvertOptions(delete_original=True))
-    assert os.path.exists(result.path) and os.path.exists(src) and "non si può eliminare" in result.note
+    assert os.path.exists(result.path) and os.path.exists(src) and "originale conservato" in result.note
 
 
 @pytest.mark.parametrize("ext,fmt", [(".jpg", "JPEG"), (".png", "PNG"), (".webp", "WEBP"), (".avif", "AVIF"),
@@ -558,3 +640,40 @@ def test_deep_tiff_converts_to_png(tmp_path, mode):
     src = str(tmp_path / "a.tif")
     Image.new(mode, (20, 20), 100).save(src)
     core.open_image(core.convert_image(src, ConvertOptions(out_format="PNG")).path)
+
+
+# ---------------------------------------------------------------- PDF
+
+@pytest.mark.parametrize("page", core.PDF_PAGES)
+def test_pdf_structure_and_privacy(tmp_path, page):
+    paths = [make(tmp_path / "a.jpg", size=(300, 200), exif=make_exif(), comment=b"SEGRETO"),
+             make(tmp_path / "b.png", "PNG", mode="RGBA", color=(0, 0, 255, 90)), make(tmp_path / "c.png", "PNG", mode="L", color=9)]
+    seen = []
+    data = core.build_pdf(paths, page, on_page=seen.append)
+    assert seen == [1, 2, 3] and data.count(b"/Type/Page/") == 3
+    assert b"SEGRETO" not in data and b"MarcaProva" not in data and b"Exif" not in data
+    start = int(re.search(rb"startxref\n(\d+)", data).group(1))
+    offsets = [int(o) for o in re.findall(rb"(\d{10}) 00000 n", data[start:])]
+    assert all(data[o:].startswith(b"%d 0 obj" % n) for n, o in enumerate(offsets, 1))
+    boxes = [tuple(map(float, b.split())) for b in re.findall(rb"MediaBox\[0 0 ([\d. ]+)\]", data)]
+    assert boxes[0][0] < boxes[0][1] and boxes[2][0] > boxes[2][1]  # la prima è verticale per l'EXIF
+
+
+def test_pdf_stops_when_asked(tmp_path):
+    paths = [make(tmp_path / f"{i}.jpg") for i in range(3)]
+
+    def stop(number):
+        if number == 2:
+            raise KeyboardInterrupt
+    with pytest.raises(KeyboardInterrupt):
+        core.build_pdf(paths, on_page=stop)
+
+
+def test_wide_gamut_photos_keep_their_colours_in_collages(tmp_path):
+    """Un profilo che scambia rosso e blu: se fosse ignorato il collage avrebbe i colori sbagliati."""
+    profile = bytearray(ImageCms.ImageCmsProfile(ImageCms.createProfile("sRGB")).tobytes())
+    r, b = profile.index(b"rXYZ"), profile.index(b"bXYZ")
+    profile[r:r + 4], profile[b:b + 4] = b"bXYZ", b"rXYZ"
+    src = make(tmp_path / "a.png", "PNG", size=(50, 50), color=(255, 0, 0), icc_profile=bytes(profile))
+    r, _, b = core.build_collage([src, src], "Orizzontale", 0, 0, 0).getpixel((20, 20))
+    assert b > 200 > r
