@@ -3,7 +3,7 @@ import copy
 import json
 import os
 
-from . import core, dpapi
+from . import core, dpapi, i18n
 
 HOME = os.environ.get("APPDATA", os.path.expanduser("~"))
 DIR = os.path.join(HOME, "Pixakeet")
@@ -17,6 +17,7 @@ DEFAULTS = {
     "api_key": "",
     "model": DEFAULT_MODEL,
     "appearance": "dark",
+    "language": i18n.DEFAULT,
     "recursive": False,
     "convert": {},
     "recipes": {},
@@ -43,7 +44,7 @@ def load():
             saved = json.load(f)
     except (OSError, ValueError):
         saved = {}
-    data = merge(saved, DEFAULTS, {"appearance": ("dark", "light")})
+    data = merge(saved, DEFAULTS, {"appearance": ("dark", "light"), "language": tuple(i18n.LANGUAGES)})
     protected = saved.get("api_key_protected") if isinstance(saved, dict) else None
     if protected and dpapi.AVAILABLE:
         try:

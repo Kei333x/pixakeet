@@ -5,6 +5,8 @@ import os
 import sys
 from ctypes import wintypes
 
+from .i18n import tr
+
 if sys.platform == "win32":
     import winreg
 
@@ -50,20 +52,20 @@ def _bin_settings(root):
 def why_unavailable(path):
     """Testo del motivo per cui il file non può finire nel Cestino, oppure None."""
     if sys.platform != "win32":
-        return "il Cestino è disponibile solo su Windows"
+        return tr("il Cestino è disponibile solo su Windows")
     path = os.path.abspath(path)
     root = ctypes.create_unicode_buffer(len(path) + 2)
     if not ctypes.windll.kernel32.GetVolumePathNameW(path, root, len(root)):
-        return "unità non riconosciuta"
+        return tr("unità non riconosciuta")
     info = _BinInfo(ctypes.sizeof(_BinInfo))
     if ctypes.windll.kernel32.GetDriveTypeW(root.value) != DRIVE_FIXED or \
             ctypes.windll.shell32.SHQueryRecycleBinW(root.value, ctypes.byref(info)):
-        return "questa unità non ha il Cestino"
+        return tr("questa unità non ha il Cestino")
     nuke, capacity = _bin_settings(root.value)
     if nuke:
-        return "il Cestino è disattivato per questa unità"
+        return tr("il Cestino è disattivato per questa unità")
     if capacity and os.path.getsize(path) > capacity * 1024 * 1024:
-        return "il file è troppo grande per il Cestino"
+        return tr("il file è troppo grande per il Cestino")
     return None
 
 
@@ -74,7 +76,7 @@ def send(path):
     if reason:
         raise TrashError(reason)
     if len(path) >= 260:
-        raise TrashError("percorso troppo lungo per il Cestino")
+        raise TrashError(tr("percorso troppo lungo per il Cestino"))
     source = ctypes.create_unicode_buffer(path + "\0")  # l'elenco finisce con due zeri
     operation = _FileOp(None, FO_DELETE, ctypes.addressof(source), None, FLAGS, False, None, None)
     ole32 = ctypes.windll.ole32
@@ -85,4 +87,4 @@ def send(path):
         if initialized:
             ole32.CoUninitialize()
     if code or operation.aborted or os.path.exists(path):
-        raise TrashError("il file è aperto in un altro programma o protetto")
+        raise TrashError(tr("il file è aperto in un altro programma o protetto"))

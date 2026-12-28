@@ -2,6 +2,7 @@ import json
 import os
 
 import pytest
+from PIL import Image
 
 from pixakeet import ai, dpapi, recipes, recognize, settings
 from pixakeet.recognize import ITEM, PSA, RECEIPT
@@ -112,3 +113,81 @@ def test_recipe_names():
 def test_psa_prompt_and_rules_are_unchanged():
     assert PSA.prompt is ai.PROMPT and PSA.clean("number", "151/165") == "151" and PSA.clean("serial", "PSA 12-3") == "123"
     assert settings.DEFAULTS["recipes"] == {}
+
+
+def test_two_windows_keep_each_other_readings(tmp_path):
+    path = str(tmp_path / "r.json")
+    first, second = recognize.Memory(path), recognize.Memory(path)
+    info = {"titolo": "Vaso", "marca": None, "colore": None, "misura": None}
+    first.put("a", recognize.ITEM, info)
+    first.save()
+    second.put("b", recognize.ITEM, info)
+    second.save()
+    assert recognize.Memory(path).items.keys() == {"a", "b"}
+    first.clear()
+    second.put("c", recognize.ITEM, info)
+    second.save()
+    assert recognize.Memory(path).items.keys() == {"c"}
+
+
+def test_failed_save_is_retried(tmp_path, monkeypatch):
+    memory = recognize.Memory(str(tmp_path / "r.json"))
+    memory.put("a", recognize.ITEM, {"titolo": "X", "marca": None, "colore": None, "misura": None})
+    with monkeypatch.context() as m:
+        m.setattr(recognize.core, "replace_file", lambda *a: (_ for _ in ()).throw(OSError("pieno")))
+        with pytest.raises(OSError):
+            memory.save()
+    memory.save()
+    assert recognize.Memory(memory.path).items.keys() == {"a"}
+
+
+def test_values_edited_by_hand_are_cleaned_before_use(tmp_path):
+    memory = recognize.Memory(str(tmp_path / "r.json"))
+    memory.items = {"a": {"psa": {"side": "front", "name": "X", "number": "..\\..\\out", "serial": "1/../2", "grade": None}}}
+    info = memory.get("a", recognize.PSA)
+    assert info["number"] == "out" and info["serial"] == "12"
+
+
+def test_file_without_data_keeps_its_name_even_if_wanted_by_another(tmp_path):
+    empty = dict.fromkeys(("titolo", "marca", "colore", "misura"))
+    a, b = str(tmp_path / "a.jpg"), str(tmp_path / "Giacca.jpg")
+    for order in ((a, b), (b, a)):
+        for p in order:
+            open(p, "wb").close()
+        plan = dict(recognize.plan(recognize.ITEM, {p: empty | ({"titolo": "Giacca"} if p == a else {}) for p in order}))
+        assert plan == {a: str(tmp_path / "Giacca_1.jpg"), b: b}
+
+
+def test_invisible_characters_never_reach_the_name():
+    assert recognize.ITEM.clean("titolo", "\u202egpj\u200b.exe") == "gpj.exe"
+
+
+def test_double_photo_uses_its_own_corrections_and_fills_the_gaps():
+    card = {"side": "front", "name": None, "number": "25", "serial": "12345678", "grade": None}
+    cards = ai.group_cards({"1": card, "2": card | {"name": "Mew"}})
+    assert [c["info"]["name"] for c in cards] == ["Mew", "Mew"]
+    cards = ai.group_cards({"1": card | {"name": "Pikachu"}, "2": card | {"name": "Raichu", "number": "26"}})
+    assert [(c["info"]["name"], c["info"]["number"]) for c in cards] == [("Pikachu", "25"), ("Raichu", "26")]
+
+
+@pytest.mark.parametrize("text", ['Penso {x}. {"side": "Retro", "name": "Mew"}', '{"side":"back","name":"Mew"} Nota: {ok}',
+                                  '{"side":"back","name":"Mew"}{"side":"front"}'])
+def test_json_is_found_among_other_text(text):
+    card = ai.parse_card(text)
+    assert card["side"] == "back" and card["name"] == "Mew"
+
+
+@pytest.mark.parametrize("reply, expected", [
+    ({"choices": [{"message": {"content": [{"type": "text", "text": '{"side": "front"}'}]}}]}, None),
+    ({"choices": [{"message": {"content": 7}}]}, "senza contenuto"),
+    ({"error": {"message": "modello occupato segreta", "code": 503}}, "modello occupato •••"),
+])
+def test_unusual_replies(tmp_path, monkeypatch, reply, expected):
+    path = tmp_path / "a.jpg"
+    Image.new("RGB", (9, 9)).save(path)
+    monkeypatch.setattr(ai, "_request", lambda *a: reply)
+    if expected:
+        with pytest.raises(ai.AIError, match=expected):
+            ai.analyze(str(path), "segreta", "m")
+    else:
+        assert ai.analyze(str(path), "segreta", "m")["side"] == "front"

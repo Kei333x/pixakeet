@@ -16,7 +16,7 @@
 
 ### Cambia rispetto a prima
 - **Incompatibile:** gli originali vanno nel Cestino invece di essere eliminati. Dove il Cestino non c'è (rete, schede, chiavette) restano al loro posto, con un avviso.
-- **Incompatibile:** «Larghezza» e «Altezza» non ingrandiscono più le foto piccole, nemmeno con la ricetta per i social. Per ingrandire si usa la percentuale.
+- **Incompatibile:** «Larghezza» e «Altezza» non ingrandiscono più le foto piccole, nemmeno con le ricette pronte. Per ingrandire si usa la percentuale.
 - **Incompatibile:** l'exe si chiama `Pixakeet.exe`: i collegamenti a quello vecchio vanno rifatti.
 
 ### Correzioni

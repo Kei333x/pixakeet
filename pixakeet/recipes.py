@@ -1,7 +1,8 @@
 """Ricette di «Prepara»: quelle pronte, quelle salvate dall'utente e il controllo dei loro valori."""
 from dataclasses import asdict
 
-from . import core, settings
+from . import core, i18n, settings
+from .i18n import tr
 
 MAX_NAME = 30
 NOT_SAVED = ("subfolder", "delete_original")  # eliminare gli originali si sceglie ogni volta
@@ -38,9 +39,9 @@ def check_name(name):
     """Nome ripulito, oppure ValueError con il motivo."""
     name = " ".join(name.split())
     if not name:
-        raise ValueError("scrivi un nome per la ricetta")
+        raise ValueError(tr("scrivi un nome per la ricetta"))
     if len(name) > MAX_NAME:
-        raise ValueError(f"il nome può avere al massimo {MAX_NAME} caratteri")
-    if name.casefold() in (n.casefold() for n in BUILTIN):
-        raise ValueError(f"«{name}» è già una ricetta pronta: scegli un altro nome")
+        raise ValueError(tr("il nome può avere al massimo {n} caratteri", n=MAX_NAME))
+    if name.casefold() in (n.casefold() for it in BUILTIN for n in (it, i18n.EN[it])):
+        raise ValueError(tr("«{name}» è già una ricetta pronta: scegli un altro nome", name=name))
     return name

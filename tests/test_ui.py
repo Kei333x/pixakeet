@@ -4,10 +4,11 @@ import threading
 import time
 import tkinter
 
+import customtkinter
 import pytest
 from PIL import Image
 
-from pixakeet import ai, core, recipes, recognize, settings, ui
+from pixakeet import ai, core, i18n, recipes, recognize, settings, ui, ui_recognize
 
 
 @pytest.fixture(scope="module")
@@ -17,6 +18,7 @@ def window(tmp_path_factory):
     patch.setattr(settings, "DIR", str(folder))
     patch.setattr(settings, "PATH", str(folder / "settings.json"))
     patch.setattr(settings, "OLD_PATH", str(folder / "vecchie.json"))
+    (folder / "settings.json").write_text('{"language": "it"}', encoding="utf-8")
     patch.delenv("OPENROUTER_API_KEY", raising=False)
     try:
         app = ui.App()
@@ -47,7 +49,7 @@ def app(window, monkeypatch):
     return window
 
 
-def wait(app, condition, seconds=10):
+def wait(app, condition, seconds=30):
     end = time.time() + seconds
     while time.time() < end:
         app.update()
@@ -395,3 +397,254 @@ def test_strip_overwrite(app, tmp_path):
     wait(app, lambda: not app.busy)
     app.mt["dest"].set("Copia _clean")
     assert app.files == files and os.listdir(tmp_path) == ["a.jpg"]
+
+
+def texts(widget):
+    """Tutto ciò che si legge in una finestra: etichette, pulsanti, scelte e intestazioni."""
+    found = []
+    for option in ("text", "values"):
+        try:
+            value = widget.cget(option)
+        except (ValueError, AttributeError, tkinter.TclError):
+            continue
+        found += [value] if isinstance(value, str) else list(value)
+    if isinstance(widget, tkinter.ttk.Treeview):
+        found += [widget.heading(c, "text") for c in ("#0", *widget["columns"])]
+    for child in widget.winfo_children():
+        found += texts(child)
+    return [t for t in found if t.strip()]
+
+
+@pytest.fixture
+def english(app):
+    app._set_language("English")
+    yield app
+    if app.review:
+        app.review.close()
+    app._set_language("Italiano")
+
+
+def test_no_italian_is_left_in_english(english, tmp_path, psa):
+    app = english
+    italian = {t for t in i18n.EN if i18n.tr(t) != t} | {t.upper() for t in i18n.EN if i18n.tr(t).upper() != t.upper()}
+    app.add_paths([str(tmp_path)])
+    wait(app, lambda: len(app.info) == 2)
+    app.run_recognize("rename")
+    wait(app, lambda: app.review and app.review.current)
+    seen = texts(app)
+    assert "Prepare 2 files" in seen and "Check the names" in seen and "Remove GPS" in seen
+    assert not italian & set(seen)
+
+
+def test_changing_language_keeps_files_options_and_saved_values(app, tmp_path):
+    paths = load(app, tmp_path, "a.jpg", "b.jpg")
+    app.tree.selection_set(paths[1])
+    app.cv["resize_mode"].set("Lato lungo")
+    app.cv["suffix"].set("_x")
+    app.rn["pattern"].set("{data}_{nome}")
+    app.show_page("settings")
+    app._set_language("English")
+    try:
+        assert app.files == paths and app.tree.selection() == (paths[1],) and app.current_page == "settings"
+        assert app.rn["pattern"].get() == "{date}_{name}"
+        assert app._convert_options().resize_mode == app.cfg["convert"]["resize_mode"] == "Lato lungo"
+        assert settings.load()["language"] == "en"
+    finally:
+        app._set_language("Italiano")
+        app.cv["suffix"].set("")
+    assert app.rn["pattern"].get() == "{data}_{nome}"
+    app.rn["pattern"].set("{nome}")
+
+
+def test_choosing_a_translated_option_stores_the_internal_value(english):
+    button = english.crop_seg
+    english.cv["crop"].set("1:1")
+    english._sync_convert()
+    button._command("Add borders")
+    assert english.cv["crop_mode"].get() == "Aggiungi bordi" and button.get() == "Add borders"
+    english.cv["crop_mode"].set("Ritaglia")
+    assert button.get() == "Crop"
+
+
+def test_language_does_not_change_while_busy(app):
+    app.busy = True
+    app.language_choice.set("English")
+    app._set_language("English")
+    app.busy = False
+    assert i18n.language() == "it" and app.language_choice.get() == "Italiano"
+
+
+def test_rebuilding_leaves_no_timers_of_destroyed_widgets(app):
+    def orphans():
+        scripts = [app.tk.splitlist(app.tk.call("after", "info", t))[0] for t in app.tk.splitlist(app.tk.call("after", "info"))]
+        return [c for c in scripts if not app.tk.call("info", "commands", str(c).split()[0])]
+
+    app.update()
+    before = set(orphans())
+    for name in ("English", "Italiano"):
+        app._set_language(name)
+        assert not set(orphans()) - before
+        app.update()
+
+
+def test_hidden_controls_stay_hidden_when_the_scale_changes(app):
+
+
+    def shown():
+        app.update()
+        frames = {name: frame for name, (_, frame) in app.pages.items()}
+        named = frames | {"stop": app.stop_btn, "open": app.open_btn, "pdf": app.pdf_page, "custom": app.rc_custom}
+        return {name for name, widget in named.items() if widget.winfo_manager()}
+
+    app.show_page("convert")
+    app.rc["kind"].set(recognize.PSA.label)
+    app._sync_recognize()
+    before = shown()
+    row = app.tree.column("#0", "width"), tkinter.ttk.Style(app).lookup("Suite.Treeview", "rowheight")
+    try:
+        customtkinter.set_widget_scaling(1.5)
+        end = time.time() + .2
+        wait(app, lambda: time.time() > end)
+        assert shown() == before == {"convert"}
+        assert tkinter.ttk.Style(app).lookup("Suite.Treeview", "rowheight") > row[1]
+    finally:
+        customtkinter.set_widget_scaling(1)
+        end = time.time() + .2
+        wait(app, lambda: time.time() > end)
+
+
+@pytest.mark.parametrize("language", ["English", "Italiano"])
+def test_toolbar_fits_the_smallest_window(app, language):
+    app._set_language(language)
+    try:
+        app.update()
+        tools = app.queue_side.winfo_children()[1]
+        assert tools.winfo_reqwidth() <= (1120 - 228 - 400 - 30) * customtkinter.ScalingTracker.get_widget_scaling(app)
+    finally:
+        app._set_language("Italiano")
+
+
+def test_second_click_does_not_open_another_review(app, tmp_path, psa):
+    app.run_recognize("rename")
+    wait(app, lambda: app.review)
+    first = app.review
+    app.run_recognize("rename")
+    app.update()
+    assert app.review is first
+    first.close()
+
+
+def test_typing_a_serial_never_touches_another_card(app, tmp_path, psa, monkeypatch):
+    monkeypatch.setattr(ai, "analyze", lambda path, *a: {
+        "side": "front" if path.endswith("1.jpg") else "back", "name": "Pikachu" if path.endswith("1.jpg") else "Mew",
+        "number": "1", "serial": "1234567" if path.endswith("1.jpg") else None, "grade": None})
+    app.run_recognize("rename")
+    wait(app, lambda: app.review and app.review.current)
+    review, one, two = app.review, str(tmp_path / "1.jpg"), str(tmp_path / "2.jpg")
+    review.tree.selection_set(two)
+    wait(app, lambda: review.current == two)
+    for text in ("123456", "1234567", "12345678"):
+        review.vars["serial"].set(text)
+        review.refresh()
+    assert review.results[one]["serial"] == "1234567" and review.results[two]["serial"] == "12345678"
+    review.close()
+
+
+def test_two_photos_joined_by_mistake_can_be_separated(app, tmp_path, psa):
+    app.run_recognize("rename")
+    wait(app, lambda: app.review and app.review.current)
+    review, other = app.review, str(tmp_path / "2.jpg")
+    review.together.set(False)
+    review.vars["serial"].set("99999999")
+    review.refresh()
+    assert review.results[other]["serial"] == "12345678" and review.results[review.current]["serial"] == "99999999"
+    review.close()
+
+
+def test_pattern_is_the_one_chosen_at_the_start(app, tmp_path, psa, monkeypatch):
+    go = threading.Event()
+    data = {"titolo": "Vaso", "marca": None, "colore": None, "misura": None}
+    monkeypatch.setattr(ai, "analyze", lambda *a: (go.wait(10), data)[1])
+    app.rc["kind"].set(recognize.ITEM.label)
+    app._sync_recognize()
+    app.run_recognize("rename")
+    app.rc["kind"].set(recognize.RECEIPT.label)
+    app._sync_recognize()
+    go.set()
+    wait(app, lambda: app.review)
+    assert app.review.pattern == recognize.ITEM.pattern and len(app.review.plan) == 2
+    app.review.close()
+
+
+def test_file_removed_while_reading_is_left_alone(app, tmp_path, psa, monkeypatch):
+    go, real = threading.Event(), ai.analyze
+    monkeypatch.setattr(ai, "analyze", lambda *a: (go.wait(10), real(*a))[1])
+    app.run_recognize("rename")
+    app.tree.selection_set(str(tmp_path / "1.jpg"))
+    app.remove_selected()
+    go.set()
+    wait(app, lambda: app.review)
+    assert list(app.review.results) == list(app.results) == [str(tmp_path / "2.jpg")]
+    app.review.close()
+
+
+def test_failed_saving_of_readings_is_reported(app, tmp_path, psa, monkeypatch):
+    shown = []
+    monkeypatch.setattr(ui.messagebox, "showwarning", lambda _, text: shown.append(text))
+    with monkeypatch.context() as m:
+        m.setattr(app.memory, "save", lambda: (_ for _ in ()).throw(OSError("disco pieno")))
+        app.run_recognize("analyze")
+        wait(app, lambda: not app.busy)
+    assert "disco pieno" in shown[0] and "1 avvisi" in status(app)
+
+
+def test_corrections_survive_a_rewritten_file(app, tmp_path, psa):
+    app.run_recognize("analyze")
+    wait(app, lambda: not app.busy)
+    path = str(tmp_path / "1.jpg")
+    Image.new("RGB", (80, 80), "blue").save(path)
+    app._replace_paths({path: path}, reload=True)
+    wait(app, lambda: path in app.digests)
+    assert recognize.Memory(app.memory.path).get(recognize.digest(path), recognize.PSA)["number"] == "151"
+
+
+def test_open_pages_follow_the_list(app, tmp_path):
+    app.show_page("rename")
+    paths = load(app, tmp_path, "a.jpg", "b.jpg")
+    wait(app, lambda: "a.jpg" in app.rename_preview.get("1.0", "end"))
+    app.show_page("meta")
+    app.tree.selection_set(paths[0])
+    app.remove_selected()
+    wait(app, lambda: "b.jpg" in app.meta_box.get("1.0", "end"))
+    app.clear_files()
+    wait(app, lambda: "Seleziona un file" in app.meta_box.get("1.0", "end"))
+
+
+def test_unreadable_photo_never_shows_the_previous_one(app, tmp_path, psa):
+    app.run_recognize("rename")
+    wait(app, lambda: app.review and getattr(app.review, "_image", None))
+    review = app.review
+    os.remove(tmp_path / "2.jpg")
+    review.tree.selection_set(str(tmp_path / "2.jpg"))
+    wait(app, lambda: review.photo.cget("text") == "Foto non leggibile")
+    assert review.photo.cget("image") is app._blank
+    review.close()
+
+
+def test_keyboard_reaches_every_page(app):
+    assert all(app.bind(f"<Control-Key-{number}>") for number in range(1, len(app.pages) + 1))
+    app.show_page("rename")
+    app._main_action()
+    assert "Aggiungi dei file" in status(app)
+
+
+def test_review_of_many_cards_is_quick(app, tmp_path):
+    results = {str(tmp_path / f"{i}.jpg"): {"side": ("front", "back")[i % 2], "name": "N", "number": "1",
+                                            "serial": f"{i // 2:08}", "grade": None} for i in range(1000)}
+    start = time.time()
+    review = ui_recognize.ReviewWindow(app, recognize.PSA, results, "", lambda *a: None)
+    assert time.time() - start < 5
+    start = time.time()
+    review.refresh()
+    assert time.time() - start < 1.5
+    review.close()

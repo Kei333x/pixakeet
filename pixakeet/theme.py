@@ -17,6 +17,7 @@ BG = ("#FFFDF7", "#0F2338")
 SURFACE = ("#FFFFFF", "#16304B")
 SURFACE_2 = ("#EEF2F3", "#1F4060")
 BORDER = ("#CFD8DC", "#345674")
+FIELD = ("#73838F", "#87A5BF")           # contorno dei campi: almeno 3:1 sul fondo
 TEXT = ("#16324F", "#FFF3C4")
 MUTED = ("#4C6378", "#B5C6D3")
 DANGER = ("#B3261E", "#FFA3A3")
@@ -39,3 +40,19 @@ def picture(name, height, dark_name=None):
     light = Image.open(asset(name))
     dark = Image.open(asset(dark_name)) if dark_name else light
     return ctk.CTkImage(light, dark, size=(round(light.width * height / light.height), height))
+
+
+def place(widget, **grid):
+    """grid() che show() potrà ripetere."""
+    widget.home = grid
+    widget.grid(**grid)
+    return widget
+
+
+def show(widget, visible):
+    """Mostra o nasconde. Non si usa grid_remove: quando cambia la scala dello schermo customtkinter
+    rimette al suo posto ogni controllo nascosto in quel modo."""
+    if visible:
+        widget.grid(**widget.home)
+    else:
+        widget.grid_forget()

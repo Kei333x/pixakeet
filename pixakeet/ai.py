@@ -9,6 +9,7 @@ import time
 import requests
 
 from . import core
+from .i18n import tr
 
 API_URL = "https://openrouter.ai/api/v1/chat/completions"
 KEY_URL = "https://openrouter.ai/api/v1/key"
@@ -43,24 +44,31 @@ def _request(method, url, api_key, timeout, payload=None):
             r = requests.request(method, url, headers=headers, json=payload, timeout=timeout, allow_redirects=False)
         except (requests.RequestException, UnicodeError) as e:
             # solo il tipo: il messaggio può contenere l'intestazione con la chiave
-            raise AIError(f"Connessione fallita ({type(e).__name__})") from e
+            raise AIError(tr("Connessione fallita ({name})", name=type(e).__name__)) from e
         if r.status_code not in RETRY_STATUS or attempt == ATTEMPTS:
             break
         time.sleep(2 ** attempt)
     if r.status_code == 401:
-        raise AIError("Chiave API non valida (401)")
+        raise AIError(tr("Chiave API non valida (401)"))
     if r.status_code != 200:
-        raise AIError(f"API {r.status_code}: {r.text[:200]}")
+        raise AIError(f"API {r.status_code}: {r.text.replace(api_key, '•••')[:200]}")
     try:
         return r.json()
     except ValueError as e:
-        raise AIError("Risposta dell'API non leggibile") from e
+        raise AIError(tr("Risposta dell'API non leggibile")) from e
+
+
+def _error_text(reply, api_key):
+    """OpenRouter può rispondere 200 con dentro l'errore del modello."""
+    error = reply.get("error") if isinstance(reply, dict) else None
+    message = error.get("message") if isinstance(error, dict) else None
+    return str(message).replace(api_key, "•••")[:200] if message else ""
 
 
 def analyze(path, api_key, model, prompt=PROMPT, parse=None):
     """Invia una foto e restituisce i dati letti; senza prompt e parse riconosce una carta PSA."""
     if not api_key:
-        raise AIError("Chiave API OpenRouter mancante: inseriscila in Impostazioni.")
+        raise AIError(tr("Chiave API OpenRouter mancante: inseriscila in Impostazioni."))
     payload = {
         "model": model,
         "messages": [{"role": "user", "content": [
@@ -73,19 +81,23 @@ def analyze(path, api_key, model, prompt=PROMPT, parse=None):
     try:
         text = reply["choices"][0]["message"]["content"] or ""
     except (KeyError, IndexError, TypeError) as e:
-        raise AIError("Risposta dell'API senza contenuto") from e
+        reason = _error_text(reply, api_key)
+        raise AIError(f"API: {reason}" if reason else tr("Risposta dell'API senza contenuto")) from e
+    if isinstance(text, list):  # alcuni modelli rispondono a pezzi
+        text = "".join(part["text"] for part in text if isinstance(part, dict) and isinstance(part.get("text"), str))
+    if not isinstance(text, str):
+        raise AIError(tr("Risposta dell'API senza contenuto"))
     return (parse or parse_card)(text)
 
 
 def parse_json(text):
-    m = re.search(r"\{.*\}", text, re.S)
-    try:
-        data = json.loads(m.group(0)) if m else None
-    except ValueError:
-        data = None
-    if not isinstance(data, dict):
-        raise AIError(f"Risposta non valida: {text[:120]}")
-    return data
+    """Primo oggetto JSON della risposta, anche con altro testo intorno."""
+    for m in re.finditer(r"\{", text):
+        try:
+            return json.JSONDecoder().raw_decode(text, m.start())[0]
+        except (ValueError, RecursionError):
+            continue
+    raise AIError(tr("Risposta non valida: {text}", text=text[:120]))
 
 
 def text_field(data, key):
@@ -105,13 +117,13 @@ def clean_card_field(key, value):
 
 def parse_card(text):
     data = parse_json(text)
-    side = "back" if text_field(data, "side").lower().startswith("b") else "front"
+    side = "back" if text_field(data, "side").lower().startswith(("b", "r")) else "front"
     return {"side": side} | {k: clean_card_field(k, text_field(data, k)) for k in ("name", "number", "serial", "grade")}
 
 
 def test_key(api_key):
     if not api_key:
-        raise AIError("Inserisci prima una chiave")
+        raise AIError(tr("Inserisci prima una chiave"))
     reply = _request("GET", KEY_URL, api_key, 15)
     data = reply.get("data") if isinstance(reply, dict) else None
     return data if isinstance(data, dict) else {}
@@ -144,14 +156,17 @@ def group_cards(results):
             unpaired.append((path, side, info))
             continue
         card = cards.setdefault(info["serial"], {"front": None, "back": None, "info": {}})
-        if card[side]:
-            unpaired.append((path, side, card["info"]))
-            continue
-        card[side] = path
+        double = bool(card[side])
+        if double:
+            unpaired.append((path, side, info))
+        else:
+            card[side] = path
         for k in ("name", "number", "serial", "grade"):
-            if info.get(k) and (not card["info"].get(k) or side == "front"):
+            if info.get(k) and (not card["info"].get(k) or side == "front" and not double):
                 card["info"][k] = info[k]
-    return list(cards.values()) + [{"front": None, "back": None, side: path, "info": dict(info)}
+    # una doppia tiene i dati propri e prende dalla sua carta solo quelli che le mancano
+    return list(cards.values()) + [{"front": None, "back": None, side: path,
+                                    "info": {**cards.get(info.get("serial"), {}).get("info", {}), **{k: v for k, v in info.items() if v}}}
                                    for path, side, info in unpaired]
 
 

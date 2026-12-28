@@ -2,7 +2,15 @@ import os
 
 import pytest
 
-from pixakeet import trash
+from pixakeet import i18n, trash
+
+
+@pytest.fixture(autouse=True)
+def italian():
+    """I messaggi attesi nelle prove sono in italiano, che è anche la chiave delle traduzioni."""
+    i18n.use("it")
+    yield
+    i18n.use("it")
 
 
 @pytest.fixture(autouse=True)

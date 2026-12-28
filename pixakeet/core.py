@@ -12,7 +12,8 @@ from typing import NamedTuple
 from PIL import ExifTags, Image, ImageCms, ImageColor, ImageDraw, ImageFont, ImageOps
 from pillow_heif import register_heif_opener
 
-from . import metadata, trash
+from . import i18n, metadata, trash
+from .i18n import tr
 from .metadata import GPS_IFD, ORIENTATION
 
 register_heif_opener()
@@ -175,17 +176,17 @@ def read_metadata(path):
     """Restituisce una lista di (etichetta, valore) leggibili."""
     rows = []
     with FILE_LOCK, open_raw(path) as img:
-        rows.append(("File", os.path.basename(path)))
-        rows.append(("Formato", img.format or "?"))
-        rows.append(("Dimensioni", f"{img.width} × {img.height} px"))
-        rows.append(("Peso", human_size(os.path.getsize(path))))
-        rows.append(("Modalità colore", img.mode))
+        rows.append((tr("Nome"), os.path.basename(path)))
+        rows.append((tr("Formato"), img.format or "?"))
+        rows.append((tr("Dimensioni"), f"{img.width} × {img.height} px"))
+        rows.append((tr("Peso"), human_size(os.path.getsize(path))))
+        rows.append((tr("Modalità colore"), img.mode))
         exif = img.getexif()
         hidden_gps = metadata.has_embedded_gps(path)
         if not exif:
-            rows.append(("EXIF", "nessun metadato"))
+            rows.append(("EXIF", tr("nessun metadato")))
             if hidden_gps:
-                rows.append(("GPS", "⚠ posizione presente fuori dall'EXIF"))
+                rows.append(("GPS", tr("⚠ posizione presente fuori dall'EXIF")))
             return rows
         wanted = {"Make": "Marca", "Model": "Modello", "LensModel": "Obiettivo",
                   "DateTimeOriginal": "Data scatto", "DateTime": "Data modifica",
@@ -199,17 +200,17 @@ def read_metadata(path):
         for tag_id, value in merged.items():
             name = ExifTags.TAGS.get(tag_id)
             if name in wanted:
-                rows.append((wanted[name], _format_exif(name, value)))
+                rows.append((tr(wanted[name]), _format_exif(name, value)))
         gps = exif.get_ifd(GPS_IFD)
         coords = _gps_to_decimal(gps) if gps else None
         if coords:
-            rows.append(("GPS", f"{coords[0]:.6f}, {coords[1]:.6f}  ⚠ posizione presente"))
+            rows.append(("GPS", tr("{lat:.6f}, {lon:.6f}  ⚠ posizione presente", lat=coords[0], lon=coords[1])))
         elif gps:
-            rows.append(("GPS", "⚠ dati GPS presenti"))
+            rows.append(("GPS", tr("⚠ dati GPS presenti")))
         elif hidden_gps:
-            rows.append(("GPS", "⚠ posizione presente fuori dall'EXIF"))
+            rows.append(("GPS", tr("⚠ posizione presente fuori dall'EXIF")))
         else:
-            rows.append(("GPS", "assente"))
+            rows.append(("GPS", tr("assente")))
     return rows
 
 
@@ -266,7 +267,7 @@ def strip_metadata(path, mode="all", out_path=None):
         clean = metadata.strip_container(data, fmt, img.getexif(), mode)
         if clean is None:
             if not out_path and metadata.bits_per_channel(img, data) > 8:
-                raise ValueError("ha più di 8 bit per canale e perderebbe qualità: usa «Copia _clean»")
+                raise ValueError(tr("ha più di 8 bit per canale e perderebbe qualità: usa «Copia _clean»"))
             clean = metadata.reencode_clean(img, mode, lambda frames, params: _save_frames(frames, fmt, params))
     written = write_new(out_path, clean) if out_path else replace_file(path, clean)
     os.utime(written, ns=(times.st_atime_ns, times.st_mtime_ns))
@@ -301,7 +302,7 @@ class ConvertOptions:
     watermark_pos: str = "Basso destra"
     watermark_opacity: int = 60
     output: str = "Stessa cartella"  # Stessa cartella | Sottocartella | percorso assoluto
-    subfolder: str = "convertite"
+    subfolder: str = ""  # vuota: «convertite», nella lingua dell'interfaccia
     suffix: str = ""
     delete_original: bool = False
 
@@ -337,7 +338,7 @@ def _crop(img, ratio, mode):
 
 def _check_pixels(size):
     if size[0] * size[1] > MAX_OUTPUT_PIXELS:
-        raise ValueError(f"Dimensioni richieste troppo grandi: {size[0]} × {size[1]} px")
+        raise ValueError(tr("Dimensioni richieste troppo grandi: {w} × {h} px", w=size[0], h=size[1]))
 
 
 def _resize(img, mode, value):
@@ -466,7 +467,7 @@ def output_dir_for(src, opts):
     if opts.output == "Stessa cartella":
         return os.path.dirname(os.path.abspath(src))
     if opts.output == "Sottocartella":
-        return os.path.join(os.path.dirname(os.path.abspath(src)), opts.subfolder or "convertite")
+        return os.path.join(os.path.dirname(os.path.abspath(src)), opts.subfolder or tr("convertite"))
     return opts.output
 
 
@@ -479,7 +480,7 @@ def convert_image(src, opts):
         src_format = raw.format
         animated = src_format in ("GIF", "WEBP", "PNG", "TIFF", "AVIF") and getattr(raw, "n_frames", 1) > 1
         if animated and (fmt is None or opts.delete_original):
-            raise ValueError("ha più fotogrammi o pagine: ne resterebbe solo il primo")
+            raise ValueError(tr("ha più fotogrammi o pagine: ne resterebbe solo il primo"))
         extra_images = src_format in ("HEIF", "MPO") and getattr(raw, "n_frames", 1) > 1
         raw.load()
         icc = raw.info.get("icc_profile")
@@ -501,7 +502,7 @@ def convert_image(src, opts):
                 exif.get_ifd(ExifTags.IFD.Exif).pop(ExifTags.Base.MakerNote, None)
                 exif_bytes = exif.tobytes()
                 if len(exif_bytes) > MAX_JPEG_EXIF:
-                    raise ValueError("EXIF troppo grande per un JPG: scegli «Rimuovi tutti»")
+                    raise ValueError(tr("EXIF troppo grande per un JPG: scegli «Rimuovi tutti»"))
 
     watermark = opts.watermark.strip()
     ratio = CROPS[opts.crop]
@@ -531,12 +532,12 @@ def convert_image(src, opts):
     if not opts.delete_original:
         return result
     if extra_images:
-        return result._replace(note="originale conservato: contiene altre immagini")
+        return result._replace(note=tr("originale conservato: contiene altre immagini"))
     try:
         with FILE_LOCK:
             trash.send(src)
     except OSError as e:
-        return result._replace(note=f"originale conservato: {e.strerror or e}")
+        return result._replace(note=tr("originale conservato: {e}", e=e.strerror or e))
     if os.path.normcase(os.path.abspath(out_path)) == os.path.normcase(os.path.abspath(src)):
         try:
             with FILE_LOCK:
@@ -590,7 +591,7 @@ def _collage_geometry(sizes, layout, columns, spacing, margin, max_cell):
     scale = min(1, (MAX_JPEG_SIDE - gap_w) / (cols * cell_w), (MAX_JPEG_SIDE - gap_h) / (rows * cell_h),
                 math.sqrt(MAX_COLLAGE_PIXELS / (cols * cell_w * rows * cell_h)))
     if scale <= 0:
-        raise ValueError("Troppe immagini per un solo collage")
+        raise ValueError(tr("Troppe immagini per un solo collage"))
     return cols, rows, max(1, round(cell_w * scale)), max(1, round(cell_h * scale))
 
 
@@ -691,11 +692,12 @@ def free_target(path, taken, moving):
 
 def _format_number(num, fmt):
     if fmt and not re.fullmatch(r"0?\d{1,2}d?", fmt):
-        raise ValueError(f"formato numero «{fmt}» non valido (esempio: {{n:03}})")
+        raise ValueError(tr("formato numero «{fmt}» non valido (esempio: {{n:03}})", fmt=fmt))
     return format(num, fmt) if fmt else str(num)
 
 
 def _expand_pattern(pattern, path, stem, number):
+    pattern = re.sub(r"\{(\w+)", lambda m: "{" + i18n.TOKENS.get(m.group(1), m.group(1)), pattern)
     folder = os.path.basename(os.path.dirname(path))
     ext = os.path.splitext(path)[1].lstrip(".")
     date = exif_date(path) if re.search(r"\{(data|ora)[:}]", pattern) else None
@@ -718,7 +720,8 @@ def _expand_pattern(pattern, path, stem, number):
 def plan_rename(paths, pattern, start=1, case="Invariato", find="", replace="", batch=None):
     """Restituisce [(vecchio, nuovo)] senza toccare il disco. batch: tutti i file dell'operazione,
     quando paths ne è solo una parte (anteprima).
-    Segnaposto: {nome} {n} {n:03} {data} {ora} {cartella} {ext} {larghezza} {altezza}"""
+    Segnaposto: {nome} {n} {n:03} {data} {ora} {cartella} {ext} {larghezza} {altezza},
+    anche in inglese: {name} {date} {time} {folder} {width} {height}"""
     moving = {os.path.normcase(p) for p in batch or paths}
     change_case = {"minuscolo": str.lower, "MAIUSCOLO": str.upper, "Iniziali Maiuscole": str.title}.get(case, str)
     plan, taken = [], set()
@@ -760,8 +763,8 @@ def apply_rename(plan):
         except OSError as e:
             stuck = _rollback(moves)
             if stuck:
-                names = ", ".join(f"{os.path.basename(now)} (era {os.path.basename(old)})" for old, now in stuck)
-                raise OSError(f"{e}. Nomi non ripristinati: {names}") from e
+                names = ", ".join(tr("{now} (era {old})", now=os.path.basename(now), old=os.path.basename(old)) for old, now in stuck)
+                raise OSError(tr("{e}. Nomi non ripristinati: {names}", e=e, names=names)) from e
             raise
 
 

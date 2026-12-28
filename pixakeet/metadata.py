@@ -4,6 +4,8 @@ import zlib
 
 from PIL import Image
 
+from .i18n import tr
+
 GPS_IFD = 0x8825
 XMP_TAG = 700  # XMP dentro l'EXIF, posizione abituale nei TIFF
 ORIENTATION = 0x0112
@@ -50,11 +52,11 @@ def strip_container(data, fmt, exif, mode):
 def _jpeg_segments(data):
     """Divide un JPEG in (marker, bytes) fino allo SOS; il resto è restituito a parte."""
     if data[:2] != b"\xff\xd8":
-        raise ValueError("Non è un JPEG")
+        raise ValueError(tr("Non è un JPEG"))
     pos, segs = 2, []
     while pos + 4 <= len(data):
         if data[pos] != 0xFF:
-            raise ValueError("JPEG corrotto")
+            raise ValueError(tr("JPEG corrotto"))
         marker = data[pos + 1]
         if marker == 0xFF:  # byte di riempimento ammesso dallo standard
             pos += 1
@@ -63,10 +65,10 @@ def _jpeg_segments(data):
             return segs, data[pos:_jpeg_end(data, pos)]
         length = struct.unpack(">H", data[pos + 2:pos + 4])[0]
         if length < 2 or pos + 2 + length > len(data):
-            raise ValueError("JPEG corrotto")
+            raise ValueError(tr("JPEG corrotto"))
         segs.append((marker, data[pos:pos + 2 + length]))
         pos += 2 + length
-    raise ValueError("JPEG senza dati immagine")
+    raise ValueError(tr("JPEG senza dati immagine"))
 
 
 def _jpeg_end(data, pos):
@@ -109,7 +111,7 @@ def _strip_jpeg(data, exif, mode):
     if exif:
         payload = EXIF_PREFIX + exif
         if len(payload) + 2 > 0xFFFF:
-            raise ValueError("Blocco EXIF troppo grande per un JPEG")
+            raise ValueError(tr("Blocco EXIF troppo grande per un JPEG"))
         at = 1 if kept and kept[0][1] == 0xE0 else 0
         kept.insert(at, b"\xff\xe1" + struct.pack(">H", len(payload) + 2) + payload)
     return b"\xff\xd8" + b"".join(kept) + scan
@@ -123,13 +125,13 @@ def _png_chunk(kind, body):
 
 def _strip_png(data, exif, mode):
     if not data.startswith(PNG_SIGNATURE):
-        raise ValueError("PNG corrotto")
+        raise ValueError(tr("PNG corrotto"))
     out, pos = [PNG_SIGNATURE], len(PNG_SIGNATURE)
     while pos + 12 <= len(data):
         length = struct.unpack(">I", data[pos:pos + 4])[0]
         kind, end = data[pos + 4:pos + 8], pos + 12 + length
         if end > len(data):
-            raise ValueError("PNG corrotto")
+            raise ValueError(tr("PNG corrotto"))
         body = data[pos + 8:end - 4]
         # XMP ed EXIF possono stare in blocchi di testo, anche compressi: in 'gps' resta solo il testo semplice
         plain_text = kind == b"tEXt" and b"profile" not in body[:80] and b"GPS" not in body and b"xmp" not in body[:80].lower()
@@ -140,24 +142,24 @@ def _strip_png(data, exif, mode):
         pos = end
         if kind == b"IEND":
             return b"".join(out)
-    raise ValueError("PNG corrotto")
+    raise ValueError(tr("PNG corrotto"))
 
 
 # ---------------------------------------------------------------- WEBP
 
 def _strip_webp(data, exif, mode):
     if data[:4] != b"RIFF" or data[8:12] != b"WEBP":
-        raise ValueError("WEBP corrotto")
+        raise ValueError(tr("WEBP corrotto"))
     chunks, pos = [], 12
     limit = min(len(data), 8 + struct.unpack("<I", data[4:8])[0])
     while pos + 8 <= limit:
         size = struct.unpack("<I", data[pos + 4:pos + 8])[0]
         if pos + 8 + size > limit:
-            raise ValueError("WEBP corrotto")
+            raise ValueError(tr("WEBP corrotto"))
         chunks.append((data[pos:pos + 4], data[pos + 8:pos + 8 + size]))
         pos += 8 + size + (size & 1)
     if not chunks:
-        raise ValueError("WEBP corrotto")
+        raise ValueError(tr("WEBP corrotto"))
     if chunks[0][0] != b"VP8X":  # file semplice: non può contenere metadati
         return data[:limit]
     out = []
@@ -200,10 +202,10 @@ def _strip_gif(data, exif, mode):
             elif data[pos] == 0x2C:
                 pos = _gif_blocks_end(data, pos + 11 + _color_table_size(data[pos + 9]))
             else:
-                raise ValueError("GIF corrotto")
+                raise ValueError(tr("GIF corrotto"))
             out.append(data[start:pos])
     except IndexError:
-        raise ValueError("GIF corrotto") from None
+        raise ValueError(tr("GIF corrotto")) from None
     return b"".join(out) + b"\x3b"
 
 
