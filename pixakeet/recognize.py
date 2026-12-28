@@ -7,7 +7,7 @@ import threading
 from collections.abc import Callable
 from dataclasses import dataclass
 
-from . import ai, core
+from . import ai, core, dpapi
 
 MAX_FIELDS = 8
 MAX_REMEMBERED = 5000
@@ -150,7 +150,8 @@ def digest(path):
 
 
 class Memory:
-    """Analisi già pagate, per contenuto del file: restano valide anche se la foto cambia nome o cartella."""
+    """Analisi già pagate, per contenuto del file: restano valide anche se la foto cambia nome o cartella.
+    Su Windows il file è cifrato: può contenere importi e nomi letti da documenti."""
 
     def __init__(self, path):
         self.path = path
@@ -159,7 +160,9 @@ class Memory:
         try:
             with open(path, encoding="utf-8") as f:
                 saved = json.load(f)
-        except (OSError, ValueError):
+            if isinstance(saved, dict) and "protected" in saved:
+                saved = json.loads(dpapi.unprotect(saved["protected"]))
+        except (OSError, ValueError, TypeError):
             saved = {}
         self.items = {k: v for k, v in saved.items() if self._valid(v)} if isinstance(saved, dict) else {}
 
@@ -188,9 +191,10 @@ class Memory:
         with self.lock:
             if not self.changed:
                 return
-            data = json.dumps(self.items, ensure_ascii=False).encode("utf-8")
+            text = json.dumps(self.items, ensure_ascii=False)
             self.changed = False
         try:
+            data = (json.dumps({"protected": dpapi.protect(text)}) if dpapi.AVAILABLE else text).encode("utf-8")
             os.makedirs(os.path.dirname(self.path), exist_ok=True)
             core.replace_file(self.path, data)
         except OSError:

@@ -117,7 +117,7 @@ Lo schema del nome si può cambiare, tranne che per le carte PSA. Un dato che ma
 
 1. **Leggi:** analizza 4 foto in parallelo. Se il servizio è occupato riprova da sola, per un massimo di 3 tentativi.
 2. **Rinomina…:** apre *Controlla i nomi*, con la foto accanto ai dati letti. Puoi correggere ogni dato, escludere un file o annullare: **nessun file cambia nome finché non confermi**. ⚠ segnala i dati che l'AI non ha letto.
-3. **Collage** (solo carte PSA): fronte | retro affiancati, salvati come `Nome_Numero_Seriale.jpg` nella cartella del fronte.
+3. **Collage** (solo carte PSA): fronte | retro affiancati, salvati come `Nome_Numero_Seriale.jpg` nella cartella del fronte. Usa i dati letti, correzioni comprese: se vuoi controllarli prima, passa da *Rinomina…*.
 
 I passi 2 e 3 leggono da soli le foto non ancora lette. I dati letti e le tue correzioni restano salvati sul PC: la stessa foto non viene inviata e pagata due volte, nemmeno se cambia nome o cartella. Per rileggerla premi *Leggi* quando tutte le foto scelte sono già state lette.
 
@@ -130,7 +130,7 @@ Nelle carte PSA fronte e retro vengono abbinati **tramite il seriale**, in quals
 
 Le impostazioni (chiave, ultime opzioni usate, ricette, tema) sono salvate in `%APPDATA%\Pixakeet\settings.json`, **non** dentro l'exe. La chiave è **cifrata** con la protezione dati di Windows (DPAPI): si legge solo dal tuo account su questo PC. Una chiave salvata in chiaro dalla 1.0 viene cifrata al primo salvataggio. In alternativa la chiave può essere fornita con la variabile d'ambiente `OPENROUTER_API_KEY`.
 
-I dati letti dall'AI stanno in `%APPDATA%\Pixakeet\recognized.json`, **in chiaro**: possono contenere importi e nomi presi da scontrini e documenti.
+I dati letti dall'AI stanno in `%APPDATA%\Pixakeet\recognized.json`, cifrati come la chiave: possono contenere importi e nomi presi da scontrini e documenti.
 
 Se arrivi da Photo Suite, le impostazioni si leggono da `%APPDATA%\PhotoSuite` finché non ne salvi di nuove. Quella cartella non viene modificata: puoi eliminarla quando non usi più la versione vecchia.
 

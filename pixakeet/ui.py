@@ -41,6 +41,7 @@ from .ui_recognize import APP_NAME, RecognizePage
 
 MOODS = ("idle", "work", "ask", "error")
 WORKERS = min(4, max(2, (os.cpu_count() or 2) // 2))  # oltre 4 si guadagna poco e la memoria cresce
+HUGE_PIXELS = 60_000_000
 COLLAGE_WORKERS = 2  # un collage può occupare centinaia di MB
 PAGES = [("convert", "Prepara", "formato, misure, peso"), ("collage", "Componi", "collage, coppie, PDF"),
          ("rename", "Rinomina", "nomi e numeri in serie"), ("meta", "Privacy", "via posizione e dati"),
@@ -575,6 +576,11 @@ class App(RecognizePage, ctk.CTk, TkinterDnD.DnDWrapper):
             self._save_cfg()
             self._render_recipes()
 
+    def _workers(self, paths):
+        """Le foto enormi si lavorano due alla volta: ognuna può occupare più di un GB."""
+        largest = max(w * h for w, h in (self.info.get(p, {}).get("size", (0, 0)) for p in paths))
+        return min(WORKERS, 2) if largest > HUGE_PIXELS else WORKERS
+
     def _positive_int(self, var, label):
         try:
             value = int(var.get().strip())
@@ -588,8 +594,12 @@ class App(RecognizePage, ctk.CTk, TkinterDnD.DnDWrapper):
         resizing = self.cv["resize_mode"].get() != "Nessuno"
         resize_value = self._positive_int(self.cv["resize_value"], "Dimensioni") if resizing else 1920
         max_kb = 0
-        if self.cv["max_kb"].get().strip() and self.cv["out_format"].get() != "PNG":
-            max_kb = self._positive_int(self.cv["max_kb"], "Peso massimo")
+        if self.cv["max_kb"].get().strip():
+            try:
+                max_kb = self._positive_int(self.cv["max_kb"], "Peso massimo")
+            except ValueError:
+                if self.cv["out_format"].get() != "PNG":  # con PNG il campo è spento e non conta
+                    raise
         o = core.ConvertOptions(
             out_format=self.cv["out_format"].get(), quality=int(self.cv["quality"].get()),
             crop=self.cv["crop"].get(), crop_mode=self.cv["crop_mode"].get(),
@@ -628,7 +638,7 @@ class App(RecognizePage, ctk.CTk, TkinterDnD.DnDWrapper):
             msg += f" ({'−' if pct >= 0 else '+'}{abs(pct):.0f}%)"
             self._finish(msg, errors)
 
-        self.run_batch("Preparazione", targets, lambda p: core.convert_image(p, opts), done, workers=WORKERS)
+        self.run_batch("Preparazione", targets, lambda p: core.convert_image(p, opts), done, workers=self._workers(targets))
 
     # ------------------------------------------------------------ pagina: collage
 
@@ -1012,7 +1022,7 @@ class App(RecognizePage, ctk.CTk, TkinterDnD.DnDWrapper):
             self._refresh_meta()
             self._finish(f"✓ Metadati rimossi da {len(outs)} file", errors)
 
-        self.run_batch("Pulizia metadati", targets, work, done, workers=WORKERS)
+        self.run_batch("Pulizia metadati", targets, work, done, workers=self._workers(targets))
 
     # ------------------------------------------------------------ pagina: impostazioni
 
@@ -1031,7 +1041,7 @@ class App(RecognizePage, ctk.CTk, TkinterDnD.DnDWrapper):
         self._entry(box, self.st_model).grid(row=2, column=0, columnspan=2, sticky="ew")
         self._btn(box, "Verifica chiave", self._test_key).grid(row=3, column=0, sticky="w", pady=(10, 0))
 
-        box = self._section(body, outer, "Analisi salvate", "I dati letti dall'AI restano su questo PC, in chiaro, "
+        box = self._section(body, outer, "Analisi salvate", "I dati letti dall'AI restano su questo PC, cifrati, "
                             "per non inviare e pagare due volte la stessa foto.")
         self._btn(box, "Dimentica le analisi salvate", self._forget).grid(row=0, column=0, sticky="w")
 
@@ -1165,8 +1175,13 @@ class App(RecognizePage, ctk.CTk, TkinterDnD.DnDWrapper):
         self.files = [p for p in self.files if p not in selected]
         for p in selected:
             self.thumbs.pop(p, None)
-            self.info.pop(p, None)
+            self._forget_file(p)
         self._refresh_counts()
+
+    def _forget_file(self, path):
+        """Lo stesso percorso può tornare con un'altra foto: i dati letti restano solo nelle analisi salvate."""
+        for known in (self.info, self.results, self.digests):
+            known.pop(path, None)
 
     def _typing(self):
         try:
@@ -1179,6 +1194,8 @@ class App(RecognizePage, ctk.CTk, TkinterDnD.DnDWrapper):
         self.files.clear()
         self.thumbs.clear()
         self.info.clear()
+        self.results.clear()
+        self.digests.clear()
         self._refresh_counts()
         self._show_preview(None)
 
@@ -1207,6 +1224,9 @@ class App(RecognizePage, ctk.CTk, TkinterDnD.DnDWrapper):
         thumbs = {mapping.get(p, p): t for p, t in self.thumbs.items()}
         for known in (self.results, self.digests):
             known.update({new: known.pop(old) for old, new in mapping.items() if old in known})
+        if reload:
+            for new in mapping.values():
+                self.digests.pop(new, None)
         self.files = list(dict.fromkeys(mapping.get(p, p) for p in self.files))
         self.info = {mapping.get(p, p): i for p, i in self.info.items()}
         self.thumbs = thumbs

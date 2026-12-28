@@ -231,6 +231,47 @@ def test_ai_names_wait_for_a_confirmation(app, tmp_path, psa):
     assert {"1.jpg", "2.jpg"} <= set(os.listdir(tmp_path))
 
 
+def test_rewriting_the_serial_keeps_the_pair(app, tmp_path, psa):
+    app.run_recognize("rename")
+    wait(app, lambda: app.review)
+    review = app.review
+    review.tree.selection_set(str(tmp_path / "2.jpg"))
+    wait(app, lambda: review.current == str(tmp_path / "2.jpg"))
+    for text in ("1234", "", "9", "99999001"):
+        review.vars["serial"].set(text)
+        review.refresh()
+    review.confirm()
+    wait(app, lambda: not app.busy)
+    assert sorted(os.listdir(tmp_path)) == ["Mev_151_001_back.jpg", "Mev_151_001_front.jpg"]
+
+
+def test_closing_right_after_an_edit_is_quiet(app, tmp_path, psa, capfd):
+    app.run_recognize("rename")
+    wait(app, lambda: app.review and app.review.current)
+    app.review.vars["name"].set("X")
+    app.review.close()
+    end = time.time() + 0.4
+    wait(app, lambda: time.time() > end)
+    assert "invalid command" not in capfd.readouterr().err
+
+
+def test_another_photo_with_the_same_name_is_read_again(app, tmp_path, psa):
+    app.run_recognize("analyze")
+    wait(app, lambda: not app.busy)
+    app.clear_files()
+    Image.new("RGB", (90, 70), "green").save(tmp_path / "2.jpg")
+    app.add_paths([str(tmp_path)])
+    wait(app, lambda: len(app.info) == 2)
+    app.run_recognize("analyze")
+    wait(app, lambda: not app.busy)
+    assert sorted(psa) == ["1.jpg", "2.jpg", "2.jpg"]
+
+
+def test_huge_photos_use_fewer_workers(app):
+    app.info.update({"a": {"size": (100, 100)}, "b": {"size": (12000, 9000)}})
+    assert app._workers(["a"]) == ui.WORKERS and app._workers(["a", "b", "c"]) == 2
+
+
 def test_cancelled_review_changes_nothing(app, tmp_path, psa):
     app.run_recognize("rename")
     wait(app, lambda: app.review)
@@ -337,6 +378,8 @@ def test_personal_recipe_round_trip(app, monkeypatch):
 def test_png_ignores_the_weight_field(app, tmp_path):
     load(app, tmp_path, "a.jpg")
     app.cv["out_format"].set("PNG")
+    app.cv["max_kb"].set("500")
+    assert app._convert_options().max_kb == app.cfg["convert"]["max_kb"] == 500
     app.cv["max_kb"].set("abc")
     app._sync_convert()
     assert app.weight_entry.cget("state") == "disabled"

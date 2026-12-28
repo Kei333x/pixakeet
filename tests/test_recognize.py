@@ -3,7 +3,7 @@ import os
 
 import pytest
 
-from pixakeet import ai, recipes, recognize, settings
+from pixakeet import ai, dpapi, recipes, recognize, settings
 from pixakeet.recognize import ITEM, PSA, RECEIPT
 
 
@@ -65,6 +65,7 @@ def test_memory_survives_a_restart_and_a_rename(tmp_path):
     info = {"titolo": "Vaso", "marca": None, "colore": "verde", "misura": None}
     memory.put(recognize.digest(photo), ITEM, info)
     memory.save()
+    assert not dpapi.AVAILABLE or "Vaso" not in open(memory.path, encoding="utf-8").read()
     moved = photo.rename(tmp_path / "b.jpg")
     again = recognize.Memory(memory.path)
     assert again.get(recognize.digest(moved), ITEM) == info
@@ -80,7 +81,7 @@ def test_memory_is_bounded(tmp_path, monkeypatch):
     assert list(memory.items) == ["a", "c"]
 
 
-@pytest.mark.parametrize("content", ["", "[]", "{rotto", '{"a": 3}', '{"a": {"psa": {"side": 4}}}',
+@pytest.mark.parametrize("content", ["", "[]", "{rotto", '{"a": 3}', '{"protected": "!!"}', '{"protected": 5}', '{"a": {"psa": {"side": 4}}}',
                                      '{"a": {"psa": {"side": "su", "name": "x", "number": "1", "serial": "2", "grade": "3"}}}'])
 def test_damaged_memory_is_ignored(tmp_path, content):
     (tmp_path / "r.json").write_text(content, encoding="utf-8")

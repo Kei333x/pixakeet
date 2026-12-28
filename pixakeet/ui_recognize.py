@@ -246,6 +246,8 @@ class ReviewWindow(ctk.CTkToplevel):
         super().__init__(app)
         self.app, self.kind, self.pattern, self.on_confirm = app, kind, pattern, on_confirm
         self.results = copy.deepcopy(results)
+        # Le coppie di partenza restano tali anche mentre si riscrive il seriale che le unisce.
+        self.pairs = {path: members for path in results if len(members := self._card(path)[0]) > 1}
         self.skip = set()
         self.plan = []
         self.current = None
@@ -319,7 +321,7 @@ class ReviewWindow(ctk.CTkToplevel):
         self.bind("<Escape>", lambda e: self.close())
         self.refresh()
         self.tree.selection_set(next(iter(results)))
-        self.after(150, self._take_focus)
+        self._focus_job = self.after(150, self._take_focus)
 
     def _take_focus(self):
         """Finché si controllano i nomi, la finestra principale non deve cambiare la lista."""
@@ -333,8 +335,8 @@ class ReviewWindow(ctk.CTkToplevel):
 
     # ------------------------------------------------------------ dati
 
-    def _group(self, path):
-        """I file della stessa carta: correggere un dato vale per fronte e retro."""
+    def _card(self, path):
+        """I file della stessa carta e i suoi dati: correggere un dato vale per fronte e retro."""
         if self.kind.paired:
             for card in ai.group_cards(self.results):
                 if path in (card["front"], card["back"]):
@@ -346,7 +348,7 @@ class ReviewWindow(ctk.CTkToplevel):
         if not selection:
             return
         self.current = selection[0]
-        info = self._group(self.current)[1]
+        info = self._card(self.current)[1]
         self._loading = True
         for key, var in self.vars.items():
             var.set(info.get(key) or "")
@@ -360,7 +362,7 @@ class ReviewWindow(ctk.CTkToplevel):
         if self._loading or not self.current:
             return
         value = self.kind.clean(key, self.vars[key].get())
-        for path in self._group(self.current)[0]:
+        for path in self.pairs.get(self.current) or self._card(self.current)[0]:
             self.results[path] = self.results[path] | {key: value}
         self._schedule()
 
@@ -396,7 +398,7 @@ class ReviewWindow(ctk.CTkToplevel):
             if path in self.skip:
                 text = "— resta com'è"
             else:
-                gaps = recognize.missing(self.kind, self._group(path)[1], self.pattern)
+                gaps = recognize.missing(self.kind, self._card(path)[1], self.pattern)
                 doubtful += bool(gaps)
                 text = ("⚠ " if gaps else "") + names.get(path, "— resta com'è")
             self.tree.set(path, "new", text)
@@ -432,6 +434,8 @@ class ReviewWindow(ctk.CTkToplevel):
 
     def close(self, silent=False):
         self._token += 1
+        for job in filter(None, (self._job, self._focus_job)):
+            self.after_cancel(job)
         self.app.review = None
         self.grab_release()
         self.destroy()

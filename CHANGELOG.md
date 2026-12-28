@@ -11,7 +11,7 @@
 - Ritaglio a proporzione (1:1, 4:5, 16:9, A4…), al centro o con bordi.
 - «Riconosci» legge anche oggetti in vendita, scontrini e documenti, o i dati scelti da te. Le carte PSA funzionano come prima.
 - I nomi proposti dall'AI si controllano e correggono accanto alla foto prima di rinominare. Prima la rinomina partiva subito.
-- I dati letti dall'AI restano salvati sul PC: la stessa foto non si paga due volte. Si cancellano da Impostazioni.
+- I dati letti dall'AI restano salvati sul PC, cifrati: la stessa foto non si paga due volte. Si cancellano da Impostazioni.
 - Pulsante Ferma per le operazioni su più file.
 
 ### Cambia rispetto a prima
@@ -24,7 +24,7 @@
 - Con PNG il campo «Peso massimo» era attivo ma senza effetto. Ora è spento.
 
 ### Prestazioni
-- Conversione e pulizia lavorano su un massimo di 4 foto insieme invece di 2.
+- Conversione e pulizia lavorano su un massimo di 4 foto insieme invece di 2; restano 2 con foto oltre 60 megapixel.
 
 ## 1.1.0 — 2026-12-22
 
